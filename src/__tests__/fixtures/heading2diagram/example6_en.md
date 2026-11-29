@@ -1,3 +1,6 @@
+# Example 6 — Quadrant chart
+
+```heading2diagram -t quadrant
 # Low cost
 ## Small effect:#fee
 ### Postpone
@@ -13,3 +16,4 @@
 ### Phased rollout
 ### Phased expansion
 ### Small start
+```

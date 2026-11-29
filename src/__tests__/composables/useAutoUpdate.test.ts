@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { check } from '@tauri-apps/plugin-updater';
+import { open as openExternal } from '@tauri-apps/plugin-shell';
 import { useAutoUpdate } from '../../composables/useAutoUpdate';
 
 const DISMISSED_KEY = 'mermark-dismissed-update-version';
 
 // Hoisted mock state for @tauri-apps/plugin-updater
-const mockCheckResult = vi.hoisted(() => ({ value: null as { version: string; body: string } | null }));
+const mockCheckResult = vi.hoisted(() => ({ value: null as { version: string; body: string; downloadAndInstall?: () => Promise<void> } | null }));
 
 vi.mock('@tauri-apps/plugin-updater', () => ({
   check: vi.fn(async () => mockCheckResult.value),
@@ -20,17 +21,28 @@ vi.mock('../../services/flatpak', () => ({
   isFlatpak: vi.fn(async () => mockFlatpak.value),
 }));
 
+const mockPortable = vi.hoisted(() => ({ value: false }));
+
+vi.mock('../../services/portable', () => ({
+  isPortable: vi.fn(async () => mockPortable.value),
+}));
+
+vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: vi.fn(async () => {}) }));
+
 describe('useAutoUpdate', () => {
   beforeEach(() => {
     localStorage.clear();
     mockCheckResult.value = null;
     mockFlatpak.value = false;
+    mockPortable.value = false;
     vi.mocked(check).mockClear();
+    vi.mocked(openExternal).mockClear();
     // Prevent real network calls via fetch
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
     // The composable uses module-level singleton refs (so App.vue and the
     // settings modal share state). Reset them between tests to avoid leakage.
-    const { showUpdateDialog, updateInfo, updateError, isUpdating, noUpdateFound } = useAutoUpdate();
+    const { showUpdateDialog, updateInfo, updateError, isUpdating, noUpdateFound, portableBuild } = useAutoUpdate();
+    portableBuild.value = null;
     showUpdateDialog.value = false;
     updateInfo.value = null;
     updateError.value = null;
@@ -174,6 +186,33 @@ describe('useAutoUpdate', () => {
     expect(updatesViaFlatpak.value).toBe(false);
   });
 
+  it('sends a portable copy to the release page instead of running the installer', async () => {
+    mockPortable.value = true;
+    const downloadAndInstall = vi.fn(async () => {});
+    mockCheckResult.value = { version: '0.8.8', body: 'notes', downloadAndInstall };
+    const { checkForUpdates, downloadAndInstallUpdate, showUpdateDialog, portableBuild } = useAutoUpdate();
+
+    await checkForUpdates();
+    await downloadAndInstallUpdate();
+
+    expect(portableBuild.value).toBe(true);
+    expect(openExternal).toHaveBeenCalledWith('https://github.com/Vesperino/MerMarkEditor/releases/tag/v0.8.8');
+    expect(downloadAndInstall).not.toHaveBeenCalled();
+    expect(showUpdateDialog.value).toBe(false);
+  });
+
+  it('installs in place when the copy is not portable', async () => {
+    const downloadAndInstall = vi.fn(async () => {});
+    mockCheckResult.value = { version: '0.8.8', body: 'notes', downloadAndInstall };
+    const { checkForUpdates, downloadAndInstallUpdate } = useAutoUpdate();
+
+    await checkForUpdates();
+    await downloadAndInstallUpdate();
+
+    expect(downloadAndInstall).toHaveBeenCalledTimes(1);
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
   it('handles GitHub API failure silently (empty notes)', async () => {
     mockCheckResult.value = { version: '0.1.72', body: '' };
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network'); }));
@@ -196,7 +235,7 @@ describe('useAutoUpdate', () => {
 
     it('checks the fork releases instead of the upstream updater', async () => {
       const fetchMock = releases([
-        { tag_name: 'v0.8.6-h2d.6', body: 'new build', html_url: 'https://github.com/sekita/MerMarkEditor/releases/tag/v0.8.6-h2d.6' },
+        { tag_name: 'v0.8.7-h2d.6', body: 'new build', html_url: 'https://github.com/sekita/MerMarkEditor/releases/tag/v0.8.7-h2d.6' },
       ]);
       vi.stubGlobal('fetch', fetchMock);
       mockCheckResult.value = { version: '9.9.9', body: 'upstream' };
@@ -207,14 +246,14 @@ describe('useAutoUpdate', () => {
       expect(fetchMock.mock.calls[0][0]).toBe('https://api.github.com/repos/sekita/MerMarkEditor/releases?per_page=30');
       expect(showUpdateDialog.value).toBe(true);
       expect(updateInfo.value).toEqual({
-        version: '0.8.6-h2d.6',
+        version: '0.8.7-h2d.6',
         notes: 'new build',
-        downloadUrl: 'https://github.com/sekita/MerMarkEditor/releases/tag/v0.8.6-h2d.6',
+        downloadUrl: 'https://github.com/sekita/MerMarkEditor/releases/tag/v0.8.7-h2d.6',
       });
     });
 
     it('stays quiet when the running build is the newest', async () => {
-      vi.stubGlobal('fetch', releases([{ tag_name: 'v0.8.6-h2d.5', body: '' }, { tag_name: 'v0.8.6-h2d.4', body: '' }]));
+      vi.stubGlobal('fetch', releases([{ tag_name: 'v0.8.7-h2d.5', body: '' }, { tag_name: 'v0.8.7-h2d.4', body: '' }]));
       const { checkForUpdates, checkForUpdatesManual, showUpdateDialog, noUpdateFound } = useAutoUpdate();
       await checkForUpdates();
       expect(showUpdateDialog.value).toBe(false);
@@ -223,8 +262,8 @@ describe('useAutoUpdate', () => {
     });
 
     it('respects a dismissed build on the automatic check', async () => {
-      localStorage.setItem(DISMISSED_KEY, '0.8.6-h2d.6');
-      vi.stubGlobal('fetch', releases([{ tag_name: 'v0.8.6-h2d.6', body: '' }]));
+      localStorage.setItem(DISMISSED_KEY, '0.8.7-h2d.6');
+      vi.stubGlobal('fetch', releases([{ tag_name: 'v0.8.7-h2d.6', body: '' }]));
       const { checkForUpdates, checkForUpdatesManual, showUpdateDialog } = useAutoUpdate();
       await checkForUpdates();
       expect(showUpdateDialog.value).toBe(false);
@@ -234,12 +273,12 @@ describe('useAutoUpdate', () => {
 
     it('opens the release page instead of installing', async () => {
       vi.stubGlobal('fetch', releases([
-        { tag_name: 'v0.8.6-h2d.8', body: '', html_url: 'https://github.com/sekita/MerMarkEditor/releases/tag/v0.8.6-h2d.8' },
+        { tag_name: 'v0.8.7-h2d.8', body: '', html_url: 'https://github.com/sekita/MerMarkEditor/releases/tag/v0.8.7-h2d.8' },
       ]));
       const { checkForUpdates, downloadAndInstallUpdate, showUpdateDialog } = useAutoUpdate();
       await checkForUpdates();
       await downloadAndInstallUpdate();
-      expect(mockShellOpen).toHaveBeenCalledWith('https://github.com/sekita/MerMarkEditor/releases/tag/v0.8.6-h2d.8');
+      expect(mockShellOpen).toHaveBeenCalledWith('https://github.com/sekita/MerMarkEditor/releases/tag/v0.8.7-h2d.8');
       expect(check).not.toHaveBeenCalled();
       expect(showUpdateDialog.value).toBe(false);
     });

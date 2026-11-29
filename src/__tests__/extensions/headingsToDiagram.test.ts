@@ -10,7 +10,7 @@ const MermaidStub = Node.create({
   name: 'mermaid',
   group: 'block',
   atom: true,
-  addAttributes: () => ({ code: { default: '' }, headingType: { default: null }, headingOptions: { default: '' } }),
+  addAttributes: () => ({ code: { default: '' }, headingInfo: { default: null } }),
   parseHTML: () => [{ tag: 'div[data-type="mermaid"]' }],
   renderHTML: ({ HTMLAttributes }) => ['div', { 'data-type': 'mermaid', ...HTMLAttributes }],
 });
@@ -49,7 +49,7 @@ describe('headings to diagram', () => {
     expect(convert(editor)).toBe(true);
     const json = editor.getJSON().content!;
     expect(json.map(n => n.type)).toEqual(['paragraph', 'mermaid', 'paragraph']);
-    expect(json[1].attrs).toEqual({ code: '# A1\n## A11\n## A12\n### |確認|実線矢印;A121:#f88', headingType: 'hier-flow', headingOptions: '' });
+    expect(json[1].attrs).toEqual({ code: '# A1\n## A11\n## A12\n### |確認|実線矢印;A121:#f88', headingInfo: '-t hier-flow' });
     expect(editor.state.selection.constructor.name).toBe('NodeSelection');
     editor.commands.undo();
     expect(editor.getHTML()).toBe(doc);
