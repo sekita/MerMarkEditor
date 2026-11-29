@@ -55,9 +55,16 @@ jobs:
           $build = $env:VITE_RELEASE_BUILD
           $base = "MerMark-Editor-$version-h2d.$build"
           New-Item -ItemType Directory -Force release-files | Out-Null
-          $exe = Get-ChildItem src-tauri/target/release -Filter *.exe | Select-Object -First 1
+          $exe = Get-Item src-tauri/target/release/mdreader.exe -ErrorAction SilentlyContinue
+          if (-not $exe) { $exe = Get-ChildItem src-tauri/target/release -Filter *.exe | Select-Object -First 1 }
           if (-not $exe) { throw "No executable found in src-tauri/target/release" }
-          Compress-Archive -Path $exe.FullName -DestinationPath "release-files/$base-portable.zip"
+          # Same layout as the upstream portable ZIP (v0.8.7): a folder with the
+          # executable and the "portable" marker file next to it.
+          $dir = "portable/MerMark Editor"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item $exe.FullName "$dir/MerMark Editor.exe"
+          Set-Content -Encoding utf8 "$dir/portable" "Keep this file next to MerMark Editor.exe: it marks this folder as a portable copy that updates by downloading a new ZIP."
+          Compress-Archive -Path $dir -DestinationPath "release-files/$base-portable.zip"
           $setup = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
           if (-not $setup) { throw "No NSIS installer found" }
           Copy-Item $setup.FullName "release-files/$base-setup.exe"
