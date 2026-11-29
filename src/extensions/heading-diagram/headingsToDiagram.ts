@@ -11,7 +11,7 @@
  */
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { NodeSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
-import { suggestHeadingType } from '../../utils/heading2diagram';
+import { headingInfoFor, suggestHeadingType } from '../../utils/heading2diagram';
 
 export interface HeadingRun {
   /** Document position where the first converted block starts. */
@@ -86,8 +86,7 @@ export function applyHeadingsToDiagram(state: EditorState, tr: Transaction, node
   if (!run || !nodeType) return false;
   const node = nodeType.create({
     code: run.source,
-    headingType: suggestHeadingType(run.source),
-    headingOptions: '',
+    headingInfo: headingInfoFor(suggestHeadingType(run.source)),
   });
   tr.replaceRangeWith(run.from, run.to, node);
   const start = tr.mapping.map(run.from, -1);

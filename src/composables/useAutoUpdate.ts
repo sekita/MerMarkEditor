@@ -1,5 +1,7 @@
 import { ref } from 'vue';
+import { open as openExternal } from '@tauri-apps/plugin-shell';
 import { isFlatpak } from '../services/flatpak';
+import { isPortable } from '../services/portable';
 import { fetchLatestForkRelease, readForkBuildInfo } from '../utils/fork-release';
 
 export interface UpdateInfo {
@@ -18,6 +20,7 @@ export interface UseAutoUpdateReturn {
   isCheckingForUpdates: ReturnType<typeof ref<boolean>>;
   noUpdateFound: ReturnType<typeof ref<boolean>>;
   updatesViaFlatpak: ReturnType<typeof ref<boolean | null>>;
+  portableBuild: ReturnType<typeof ref<boolean | null>>;
   checkForUpdates: () => Promise<void>;
   checkForUpdatesManual: () => Promise<void>;
   downloadAndInstallUpdate: () => Promise<void>;
@@ -36,6 +39,7 @@ const updateError = ref<string | null>(null);
 const isCheckingForUpdates = ref(false);
 const noUpdateFound = ref(false);
 const updatesViaFlatpak = ref<boolean | null>(null);
+const portableBuild = ref<boolean | null>(null);
 
 /** Fetch release notes from GitHub API as fallback when Tauri updater body is empty. */
 async function fetchGitHubReleaseNotes(version: string): Promise<string> {
@@ -54,6 +58,13 @@ async function fetchGitHubReleaseNotes(version: string): Promise<string> {
 async function managedByFlatpak(): Promise<boolean> {
   if (updatesViaFlatpak.value === null) updatesViaFlatpak.value = await isFlatpak();
   return updatesViaFlatpak.value;
+}
+
+// The installer needs admin rights the portable ZIP was chosen to avoid, so a
+// portable copy sends the user to the release page for the new ZIP instead.
+async function isPortableBuild(): Promise<boolean> {
+  if (portableBuild.value === null) portableBuild.value = await isPortable();
+  return portableBuild.value;
 }
 
 /** Fork builds: look for a newer build in the fork's own GitHub Releases. */
@@ -114,6 +125,7 @@ async function runCheck(ignoreDismissed: boolean): Promise<void> {
 
 export function useAutoUpdate(): UseAutoUpdateReturn {
   void managedByFlatpak();
+  void isPortableBuild();
   const checkForUpdates = (): Promise<void> => runCheck(false);
   const checkForUpdatesManual = (): Promise<void> => runCheck(true);
 
@@ -123,12 +135,18 @@ export function useAutoUpdate(): UseAutoUpdateReturn {
     const downloadUrl = updateInfo.value?.downloadUrl;
     if (downloadUrl) {
       try {
-        const { open } = await import('@tauri-apps/plugin-shell');
-        await open(downloadUrl);
+        await openExternal(downloadUrl);
         showUpdateDialog.value = false;
       } catch (error) {
         updateError.value = error instanceof Error ? error.message : String(error);
       }
+      return;
+    }
+    if (await isPortableBuild()) {
+      const version = updateInfo.value?.version;
+      await openExternal(`https://github.com/${GITHUB_REPO}/releases/${version ? `tag/v${version.replace(/^v/, '')}` : 'latest'}`);
+      showUpdateDialog.value = false;
+      updateInfo.value = null;
       return;
     }
     try {
@@ -188,6 +206,7 @@ export function useAutoUpdate(): UseAutoUpdateReturn {
     isCheckingForUpdates,
     noUpdateFound,
     updatesViaFlatpak,
+    portableBuild,
     checkForUpdates,
     checkForUpdatesManual,
     downloadAndInstallUpdate,

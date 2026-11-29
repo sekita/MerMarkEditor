@@ -9,6 +9,11 @@ use font_kit::source::SystemSource;
 
 mod ai;
 mod flatpak;
+mod portable;
+#[cfg(target_os = "macos")]
+mod macos_context_menu;
+#[cfg(any(windows, target_os = "linux"))]
+mod selection_menu;
 
 // Store the file path to be opened (from CLI args or file association)
 pub struct OpenFileState(pub Mutex<Option<String>>);
@@ -218,6 +223,11 @@ fn get_current_window_label(window: tauri::Window) -> String {
 #[tauri::command]
 fn is_flatpak() -> bool {
     flatpak::is_sandboxed()
+}
+
+#[tauri::command]
+fn is_portable() -> bool {
+    portable::is_portable()
 }
 
 #[tauri::command]
@@ -933,6 +943,8 @@ async fn create_new_window(app: tauri::AppHandle, file_path: Option<String>) -> 
     .build()
     .map_err(|e| e.to_string())?;
 
+    #[cfg(any(windows, target_os = "linux"))]
+    selection_menu::install(&window);
     window.set_focus().map_err(|e| e.to_string())?;
 
     Ok(window_label)
@@ -1085,11 +1097,16 @@ pub fn run() {
         .manage(PrintHtmlState(Mutex::new(None)))
         .manage(ai::process::ChildRegistry::new())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            macos_context_menu::prepare_macos_selection_menu,
+            #[cfg(any(windows, target_os = "linux"))]
+            selection_menu::prepare_selection_menu,
             get_open_file_path,
             create_new_window,
             get_all_windows,
             get_current_window_label,
             is_flatpak,
+            is_portable,
             print_document,
             transfer_tab_to_window,
             register_open_file,
@@ -1147,9 +1164,14 @@ pub fn run() {
                 }
             }
 
-            #[cfg(debug_assertions)]
+            #[cfg(any(target_os = "macos", windows, target_os = "linux", debug_assertions))]
             {
                 let window = app.get_webview_window("main").unwrap();
+                #[cfg(target_os = "macos")]
+                macos_context_menu::install(&window);
+                #[cfg(any(windows, target_os = "linux"))]
+                selection_menu::install(&window);
+                #[cfg(debug_assertions)]
                 window.open_devtools();
             }
             Ok(())

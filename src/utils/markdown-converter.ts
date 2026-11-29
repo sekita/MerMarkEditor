@@ -31,7 +31,7 @@ import {
   getCurrentMermaidWriteFormat,
   type MermaidFormat,
 } from './mermaid-formats';
-import { HEADING_FENCE_LANGUAGE, buildHeadingInfo, isHeadingTypeId, parseHeadingInfo } from './heading2diagram';
+import { HEADING_FENCE_LANGUAGE, headingInfoFor, isHeadingTypeId } from './heading2diagram';
 import {
   parseMarkdownLists,
   convertMarkdownTables,
@@ -98,6 +98,26 @@ const protectSafeHtmlBlocks = (source: string, protect: (raw: string) => string)
   return output.join('\n');
 };
 
+/**
+ * Block options of a heading-format node in serialized HTML (`data-heading-info`,
+ * URI-encoded), or the type / options pair written before heading2diagram
+ * 2.0.0 support. null = not a heading-format node.
+ */
+function readHeadingInfoAttr(html: string): string | null {
+  const info = /data-heading-info=["']([^"']*)["']/i.exec(html)?.[1];
+  if (info !== undefined) {
+    try {
+      return decodeURIComponent(info).trim();
+    } catch {
+      return info.trim();
+    }
+  }
+  const legacyType = /data-heading-type=["']([\w-]+)["']/i.exec(html)?.[1];
+  if (!isHeadingTypeId(legacyType)) return null;
+  const legacyOptions = /data-heading-options=["']([^"']*)["']/i.exec(html)?.[1] ?? '';
+  return `${headingInfoFor(legacyType)}${legacyOptions ? ` ${legacyOptions}` : ''}`;
+}
+
 export function htmlToMarkdown(
   html: string,
   writeFormat: MermaidFormat = getCurrentMermaidWriteFormat(),
@@ -149,8 +169,8 @@ export function htmlToMarkdown(
   // `markdownToHtml` parser reads it back into `data-*` attributes so node
   // attrs survive a save/reload round trip.
   md = md.replace(/<div[^>]*data-type=["']mermaid["'][^>]*>[\s\S]*?<\/div>/gi, (match) => {
-    const headingType = match.match(/data-heading-type=["']([\w-]+)["']/i)?.[1];
-    const isHeading = isHeadingTypeId(headingType);
+    const headingInfo = readHeadingInfoAttr(match);
+    const isHeading = headingInfo !== null;
     const code = extractMermaidCode(match) ?? (isHeading ? '' : null);
     if (code || isHeading) {
       const placeholder = `__PROTECTED_BLOCK_${protectedBlocks.length}__`;
@@ -171,12 +191,11 @@ export function htmlToMarkdown(
       if (isHeading) {
         // Heading-format block: written back as heading text, never as the
         // generated Mermaid, so the document keeps its editable source.
-        const optionString = match.match(/data-heading-options=["']([^"']*)["']/i)?.[1] ?? '';
-        const info = buildHeadingInfo(headingType, parseHeadingInfo(`${headingType} ${optionString}`).options);
         const source = code ?? '';
         const longestRun = Math.max(2, ...Array.from(source.matchAll(/^ {0,3}(`{3,})/gm), m => m[1].length));
         const fence = '`'.repeat(longestRun + 1);
-        protectedBlocks.push(`\n${attrComment}${fence}${HEADING_FENCE_LANGUAGE} ${info}\n${source}\n${fence}\n`);
+        const infoPart = headingInfo ? ` ${headingInfo}` : '';
+        protectedBlocks.push(`\n${attrComment}${fence}${HEADING_FENCE_LANGUAGE}${infoPart}\n${source}\n${fence}\n`);
         return placeholder;
       }
       protectedBlocks.push(`\n${attrComment}${buildMermaidBlockFor(code ?? '', writeFormat)}\n`);

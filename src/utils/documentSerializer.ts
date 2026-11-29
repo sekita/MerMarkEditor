@@ -270,36 +270,56 @@ function injectPrintLightOverride(svg: Element): void {
   svg.appendChild(style);
 }
 
+/** A print-ready copy of a rendered diagram SVG (light colours, no fixed size). */
+function printableSvg(svg: SVGElement): SVGElement {
+  const svgClone = svg.cloneNode(true) as SVGElement;
+  svgClone.removeAttribute('width');
+  svgClone.removeAttribute('height');
+  // Wipe any background-color set by Mermaid's dark theme on the root SVG
+  svgClone.style.cssText = '';
+  svgClone.style.maxWidth = '100%';
+  svgClone.style.height = 'auto';
+  svgClone.style.background = '#ffffff';
+  stripDarkOverrideStyle(svgClone);
+  stripImportantInlineColors(svgClone);
+  convertForeignObjectsToText(svgClone);
+  normalizeMermaidColors(svgClone);
+  injectPrintLightOverride(svgClone);
+  return svgClone;
+}
+
+/** Generated code shown instead of a diagram (heading-format PlantUML output). */
+function printableCode(element: Element): HTMLElement | null {
+  const generated = element.querySelector('.heading-generated-code');
+  if (!generated?.textContent) return null;
+  const pre = document.createElement('pre');
+  pre.textContent = generated.textContent;
+  return pre;
+}
+
 function inlineMermaidSvgs(clone: HTMLElement): void {
   const mermaidNodes = Array.from(clone.querySelectorAll('[data-code]'));
   for (const node of mermaidNodes) {
-    const svg = findDiagramSvg(node);
     const figure = document.createElement('figure');
     figure.className = 'mermaid-print-figure';
-    if (svg) {
-      const svgClone = svg.cloneNode(true) as SVGElement;
-      svgClone.removeAttribute('width');
-      svgClone.removeAttribute('height');
-      // Wipe any background-color set by Mermaid's dark theme on the root SVG
-      svgClone.style.cssText = '';
-      svgClone.style.maxWidth = '100%';
-      svgClone.style.height = 'auto';
-      svgClone.style.background = '#ffffff';
-      stripDarkOverrideStyle(svgClone);
-      stripImportantInlineColors(svgClone);
-      convertForeignObjectsToText(svgClone);
-      normalizeMermaidColors(svgClone);
-      injectPrintLightOverride(svgClone);
-      figure.appendChild(svgClone);
-    } else {
-      // Heading-format block whose type generates PlantUML: there is no SVG,
-      // so print the generated code the node shows on screen.
-      const generated = node.querySelector('.heading-generated-code');
-      if (generated?.textContent) {
-        const pre = document.createElement('pre');
-        pre.textContent = generated.textContent;
-        figure.appendChild(pre);
+    // Heading-format block that gives several diagrams (or PlantUML code):
+    // print every unit in order.
+    const units = Array.from(node.querySelectorAll('.mermaid-content .heading-diagram-unit'));
+    if (units.length) {
+      for (const unit of units) {
+        const svg = unit.querySelector('svg');
+        const printable = svg ? printableSvg(svg as SVGElement) : printableCode(unit);
+        if (printable) figure.appendChild(printable);
       }
+      node.replaceWith(figure);
+      continue;
+    }
+    const svg = findDiagramSvg(node);
+    if (svg) {
+      figure.appendChild(printableSvg(svg));
+    } else {
+      const pre = printableCode(node);
+      if (pre) figure.appendChild(pre);
     }
     node.replaceWith(figure);
   }

@@ -4,7 +4,7 @@ import {
   getCurrentMermaidReadFormats,
   type MermaidFormat,
 } from './mermaid-formats';
-import { HEADING_FENCE_LANGUAGE, buildHeadingOptionString, parseHeadingInfo } from './heading2diagram';
+import { HEADING_FENCE_LANGUAGE, encodeHeadingInfo } from './heading2diagram';
 
 interface ListItem {
   indent: number;
@@ -352,13 +352,10 @@ function buildMermaidPlaceholder(
     const safeCode = code.trim().replace(/<br\s*\/?>/gi, '__BR__');
     attrs.push(`data-code="${encodeURIComponent(safeCode)}"`);
   } else {
-    // Heading-format block (heading2diagram): the source is kept verbatim and
-    // converted to Mermaid by the node view; type and options ride along.
-    const info = parseHeadingInfo(headingInfo);
+    // Heading-format block (heading2diagram): the source and the block
+    // options are kept verbatim; the node view converts them for display.
     attrs.push(`data-code="${encodeURIComponent(code.replace(/\n+$/, ''))}"`);
-    attrs.push(`data-heading-type="${info.typeId}"`);
-    const optionString = buildHeadingOptionString(info.typeId, info.options);
-    if (optionString) attrs.push(`data-heading-options="${optionString}"`);
+    attrs.push(`data-heading-info="${encodeHeadingInfo(headingInfo.replace(/^[ \t]+|[ \t]+$/g, ''))}"`);
   }
   if (attrStr) {
     const pairs = attrStr.split(',').map((p) => p.trim()).filter(Boolean);
@@ -448,14 +445,15 @@ export function extractCodeBlocks(
     const lang = /^[\w-]+/.exec(fence[3].trim())?.[0] ?? 'plaintext';
     let before = html.slice(fenceCursor, fence.index);
     let placeholder = `__CODE_BLOCK_${codeBlocks.length}__`;
-    if (lang === HEADING_FENCE_LANGUAGE) {
-      // ```heading2diagram <type> [--option value ...] -> diagram node. Like a
+    const info = fence[3].trim();
+    if (info === HEADING_FENCE_LANGUAGE || /^heading2diagram[ \t]/.test(info)) {
+      // ```heading2diagram [-t type ...] [--option value ...] -> diagram node. Like a
       // Mermaid fence it may be preceded by a `<!--mermaid-attrs:...-->` line.
       const attrComment = /(?:^|\n)<!--mermaid-attrs:([^>]*?)-->[ \t]*\n$/.exec(before);
       if (attrComment) before = before.slice(0, attrComment.index + (attrComment[0].startsWith('\n') ? 1 : 0));
       const body = end ? code.replace(/\n$/, '') : code;
       const built = buildMermaidPlaceholder(
-        body, attrComment?.[1], codeBlocks.length, fence[3].trim().slice(lang.length),
+        body, attrComment?.[1], codeBlocks.length, info.slice(HEADING_FENCE_LANGUAGE.length),
       );
       placeholder = built.placeholder;
       codeBlocks.push(built.node);

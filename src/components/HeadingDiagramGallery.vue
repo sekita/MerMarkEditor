@@ -11,10 +11,11 @@ import mermaid from "mermaid";
 import { useI18n } from "../i18n";
 import {
   buildHeadingGallery,
-  buildHeadingOptionString,
+  buildHeadingInfo,
   meaningfulOptions,
-  type ExplicitHeadingOptions,
+  type HeadingDiagram,
   type HeadingGalleryItem,
+  type HeadingSettings,
 } from "../utils/heading2diagram";
 import {
   ensureElkLayoutLoaders,
@@ -26,8 +27,8 @@ import {
 
 const props = defineProps<{
   source: string;
-  typeId: string;
-  options: ExplicitHeadingOptions;
+  /** Types and options currently being edited. */
+  settings: HeadingSettings;
 }>();
 
 const emit = defineEmits<{
@@ -46,11 +47,13 @@ watch(() => props.source, (code) => {
 });
 
 const items = computed<HeadingGalleryItem[]>(() =>
-  buildHeadingGallery(galleryCode.value, props.typeId, props.options),
+  buildHeadingGallery(galleryCode.value, props.settings),
 );
+/** The single type option cards are shown for (none for several types / auto). */
+const singleType = computed(() => (props.settings.types?.length === 1 ? props.settings.types[0] : null));
 const typeItems = computed(() => items.value.filter((item) => item.group === "type"));
 const optionGroups = computed(() =>
-  (meaningfulOptions[props.typeId] ?? [])
+  (singleType.value ? meaningfulOptions[singleType.value] ?? [] : [])
     .map((name) => ({ name, items: items.value.filter((item) => item.optionName === name) }))
     .filter((group) => group.items.length > 0),
 );
@@ -81,10 +84,11 @@ const render = async () => {
   initializeMermaidForEditor(isDark.value);
   for (const [index, item] of list.entries()) {
     if (token !== renderToken) return; // superseded by a newer render
-    if (!item.conversion.ok || item.conversion.language !== "mermaid") continue;
+    const diagram = diagramOf(item);
+    if (!diagram || diagram.language !== "mermaid") continue;
     const el = thumbs.get(item.key);
     if (!el) continue;
-    const code = item.conversion.code;
+    const code = diagram.code;
     const cacheKey = `${isDark.value ? "dark" : "light"}\n${code}`;
     const cached = svgCache.get(cacheKey);
     if (cached !== undefined) {
@@ -123,8 +127,12 @@ onUnmounted(() => {
   darkObserver?.disconnect();
 });
 
-const cardTitle = (item: HeadingGalleryItem): string =>
-  [item.typeId, buildHeadingOptionString(item.typeId, item.options)].filter(Boolean).join(" ");
+/** A card shows one type, so one diagram. */
+function diagramOf(item: HeadingGalleryItem): HeadingDiagram | null {
+  return item.conversion.ok ? item.conversion.diagrams[0] ?? null : null;
+}
+const isPlantuml = (item: HeadingGalleryItem): boolean => diagramOf(item)?.language === "plantuml";
+const cardTitle = (item: HeadingGalleryItem): string => buildHeadingInfo(item.settings);
 </script>
 
 <template>
@@ -143,19 +151,19 @@ const cardTitle = (item: HeadingGalleryItem): string =>
           @click="emit('select', item)"
           @dblclick="emit('select-and-preview', item)"
         >
-          <div v-if="item.conversion.language !== 'mermaid'" class="heading-gallery-code">{{ item.conversion.code }}</div>
+          <div v-if="isPlantuml(item)" class="heading-gallery-code">{{ diagramOf(item)?.code }}</div>
           <div v-else :ref="(el) => setThumb(item.key, el)" class="heading-gallery-thumb"></div>
           <div v-if="errors[item.key]" class="heading-gallery-error">{{ errors[item.key] }}</div>
           <div class="heading-gallery-label">
             <span>{{ item.label }}</span>
-            <span v-if="item.conversion.language !== 'mermaid'" class="heading-gallery-tag">PlantUML</span>
+            <span v-if="isPlantuml(item)" class="heading-gallery-tag">PlantUML</span>
             <span v-if="item.current" class="heading-gallery-tag current">{{ t.headingDiagramGalleryCurrent }}</span>
           </div>
         </button>
       </div>
     </section>
     <section v-if="optionGroups.length" class="heading-gallery-section">
-      <h3 class="heading-gallery-title">{{ t.headingDiagramGalleryOptions }} — {{ typeId }}</h3>
+      <h3 class="heading-gallery-title">{{ t.headingDiagramGalleryOptions }} — {{ singleType }}</h3>
       <div v-for="group in optionGroups" :key="group.name" class="heading-gallery-option-group">
         <h4 class="heading-gallery-subtitle">--{{ group.name }}</h4>
         <div class="heading-gallery-grid">
@@ -169,7 +177,7 @@ const cardTitle = (item: HeadingGalleryItem): string =>
             @click="emit('select', item)"
             @dblclick="emit('select-and-preview', item)"
           >
-            <div v-if="item.conversion.ok && item.conversion.language !== 'mermaid'" class="heading-gallery-code">{{ item.conversion.code }}</div>
+            <div v-if="isPlantuml(item)" class="heading-gallery-code">{{ diagramOf(item)?.code }}</div>
             <div v-else-if="item.conversion.ok" :ref="(el) => setThumb(item.key, el)" class="heading-gallery-thumb"></div>
             <div v-if="errors[item.key]" class="heading-gallery-error">{{ errors[item.key] }}</div>
             <div class="heading-gallery-label">

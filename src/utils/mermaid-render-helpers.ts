@@ -203,3 +203,69 @@ export function repaintMermaidDark(container: HTMLElement): void {
 
 /** True while the app is in dark mode. */
 export const isDocumentDark = (): boolean => document.documentElement.classList.contains("dark");
+
+/** One diagram generated from a heading-format block (see utils/heading2diagram). */
+export interface RenderableHeadingDiagram {
+  language: "mermaid" | "plantuml";
+  code: string;
+}
+
+export interface HeadingRenderOptions {
+  /** Prefix for the ids handed to `mermaid.render` (must be unique per call). */
+  idPrefix: string;
+  isDark: boolean;
+  /** Text shown above PlantUML code, which cannot be drawn here. */
+  plantumlNote: string;
+  /** Returns false once a newer render has started (the result is dropped). */
+  isCurrent?: () => boolean;
+}
+
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * Draws the diagrams of a heading-format block into `container`. A block that
+ * gives exactly one Mermaid diagram is drawn exactly like a Mermaid node (the
+ * SVG is the container's only child). Otherwise (several diagrams, or
+ * PlantUML) every diagram gets its own `.heading-diagram-unit`: an SVG, or the
+ * PlantUML code in `pre.heading-generated-code`. Mermaid errors are thrown.
+ */
+export async function renderHeadingDiagrams(
+  container: HTMLElement,
+  diagrams: readonly RenderableHeadingDiagram[],
+  options: HeadingRenderOptions,
+): Promise<void> {
+  const current = options.isCurrent ?? (() => true);
+  const toSvg = async (code: string, index: number): Promise<string> => {
+    const { svg } = await mermaid.render(`${options.idPrefix}-${index}`, code.replace(/\\n/g, "<br/>"));
+    return svg;
+  };
+  if (diagrams.length === 1 && diagrams[0].language === "mermaid") {
+    const svg = await toSvg(diagrams[0].code, 0);
+    if (!current()) return;
+    container.innerHTML = svg;
+    await fixMermaidViewBox(container);
+    if (options.isDark) repaintMermaidDark(container);
+    return;
+  }
+  const units: string[] = [];
+  for (const [index, diagram] of diagrams.entries()) {
+    if (diagram.language === "mermaid") {
+      units.push(`<div class="heading-diagram-unit">${await toSvg(diagram.code, index)}</div>`);
+      if (!current()) return;
+    } else {
+      units.push(
+        `<div class="heading-diagram-unit heading-diagram-unit-code">`
+        + `<div class="heading-generated-note">${escapeHtml(options.plantumlNote)}</div>`
+        + `<pre class="heading-generated-code">${escapeHtml(diagram.code)}</pre></div>`,
+      );
+    }
+  }
+  if (!current()) return;
+  container.innerHTML = `<div class="heading-diagram-stack">${units.join("")}</div>`;
+  for (const unit of Array.from(container.querySelectorAll<HTMLElement>(".heading-diagram-unit"))) {
+    if (!unit.querySelector("svg")) continue;
+    await fixMermaidViewBox(unit);
+    if (options.isDark) repaintMermaidDark(unit);
+  }
+}

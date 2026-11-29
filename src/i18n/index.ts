@@ -150,6 +150,21 @@ export interface Translations {
   headingPreviewModeMarkdown: string;
   headingPreviewModeDiagram: string;
   headingPreviewFileNote: string;
+  headingDiagramTypeAuto: string;
+  headingDiagramTypeAutoHint: string;
+  headingDiagramBlockOptions: string;
+  headingDiagramBlockOptionsHint: string;
+  headingDiagramLegacyInfo: string;
+  headingPreviewTabDiagrams: string;
+  headingPreviewTabOutput: string;
+  headingPreviewBlock: (line: number) => string;
+  headingPreviewNotProcessed: string;
+  headingPreviewNoBlocks: string;
+  headingPreviewWrapHint: string;
+  headingPreviewWrap: string;
+  headingPreviewCopy: string;
+  headingPreviewCopied: string;
+  headingPreviewOutputFailed: string;
 
   // Toolbar - Footnotes
   footnote: string;
@@ -237,6 +252,7 @@ export interface Translations {
   basic: string;
   deleteDiagram: string;
   deleteImage: string;
+  imageLoadError: string;
   moreTemplates: string;
   mermaidDiagramTemplates: string;
   enterMermaidCode: string;
@@ -287,6 +303,9 @@ export interface Translations {
   showLineNumbers: string;
   expandTabs: string;
   appearance: string;
+  documentOutline: string;
+  outlineStyleHover: string;
+  outlineStylePanel: string;
   editor: string;
   code: string;
   general: string;
@@ -316,6 +335,8 @@ export interface Translations {
   checkingForUpdates: string;
   upToDate: string;
   flatpakUpdatesNote: string;
+  downloadPortable: string;
+  portableUpdateNote: string;
 
   // Split view / Panes
   dragTabHere: string;
@@ -588,6 +609,8 @@ export interface Translations {
   addWorkspace: string;
   expandAllSections: string;
   collapseAllSections: string;
+  expandAllFolders: string;
+  collapseAllFolders: string;
   workspaceSortByName: string;
   workspaceSortByModified: string;
   workspaceSortMenu: string;

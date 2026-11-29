@@ -1,37 +1,43 @@
 <script setup lang="ts">
 /**
- * Whole-file heading preview: treats the document text as heading2diagram
- * input (exactly what `heading2diagram.py FILE` would read) and shows the
- * resulting diagram, with type / option pickers and the comparison gallery.
- * Read-only: the file is never modified; settings live in useHeadingPreview.
+ * Whole-file heading preview: converts the document exactly as
+ * `heading2diagram.py FILE` (2.0.0) does and shows
+ *
+ * - "Diagrams": every ```heading2diagram block with the diagrams it gives
+ *   (line numbers as in the file), and the error of a block that fails;
+ * - "Output Markdown": the text the CLI would write (nothing on error);
+ * - the warnings / error the CLI would print.
+ *
+ * Read-only, except for one explicit action: a heading-only file (the
+ * heading2diagram 1.1.0 input format) can be wrapped in a block, using the
+ * type and options this preview remembered for the file.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import mermaid from "mermaid";
 import { useI18n } from "../i18n";
-import { useZoomPan } from "../composables/useZoomPan";
 import { useHeadingPreview } from "../composables/useHeadingPreview";
-import HeadingDiagramGallery from "./HeadingDiagramGallery.vue";
-import HeadingDiagramOptionBar from "./HeadingDiagramOptionBar.vue";
 import {
-  convertHeadingBlock,
+  buildHeadingInfo,
   isHeadingTypeId,
-  parseHeadingInfo,
+  runHeading2Diagram,
   suggestHeadingType,
-  type ExplicitHeadingOptions,
-  type HeadingGalleryItem,
+  type HeadingDocumentBlock,
 } from "../utils/heading2diagram";
 import {
   ensureElkLayoutLoaders,
-  fixMermaidViewBox,
   initializeMermaidForEditor,
   isDocumentDark,
-  repaintMermaidDark,
+  renderHeadingDiagrams,
 } from "../utils/mermaid-render-helpers";
 
 const props = defineProps<{
   markdown: string;
   /** File path, or `tab:<id>` for unsaved documents. */
   previewKey: string;
+}>();
+
+const emit = defineEmits<{
+  /** Replace the document text (only for "wrap the whole file in a block"). */
+  "replace-markdown": [markdown: string];
 }>();
 
 const { t } = useI18n();
@@ -44,93 +50,81 @@ watch(() => props.markdown, (text) => {
   if (sourceTimeout) clearTimeout(sourceTimeout);
   sourceTimeout = setTimeout(() => { source.value = text; }, 300);
 });
+watch(() => props.previewKey, () => { source.value = props.markdown; });
 
-const ensureSettings = () => {
+/** What the CLI does with the file (blocks after an error are still converted for display). */
+const run = computed(() => runHeading2Diagram(source.value));
+const blocks = computed<HeadingDocumentBlock[]>(() => run.value.blocks);
+const blockKey = (block: HeadingDocumentBlock, index: number): string => `${index}:${block.startLineNo}`;
+
+const tab = ref<"diagrams" | "output">("diagrams");
+const showLog = ref(false);
+const copied = ref(false);
+
+// A file of headings only (heading2diagram 1.1.0 input) can be wrapped in a block.
+const canWrap = computed(() => run.value.blocks.length === 0 && /^#+[ \t]+\S/m.test(source.value));
+const wrapInBlock = () => {
   const saved = headingPreview.get(props.previewKey);
-  if (!saved?.typeId || !isHeadingTypeId(saved.typeId)) {
-    headingPreview.update(props.previewKey, { typeId: suggestHeadingType(props.markdown), options: {} });
+  const typeId = saved?.typeId && isHeadingTypeId(saved.typeId) ? saved.typeId : suggestHeadingType(source.value);
+  const info = buildHeadingInfo({ types: [typeId], options: saved?.options ?? {} });
+  const body = props.markdown.replace(/\s+$/, "");
+  emit("replace-markdown", `\`\`\`heading2diagram ${info}\n${body}\n\`\`\`\n`);
+};
+
+const copyOutput = async () => {
+  try {
+    await navigator.clipboard.writeText(run.value.outputText);
+    copied.value = true;
+    setTimeout(() => { copied.value = false; }, 1500);
+  } catch {
+    copied.value = false;
   }
 };
-watch(() => props.previewKey, () => {
-  source.value = props.markdown;
-  ensureSettings();
-  needsFit = true;
-});
-ensureSettings();
 
-const typeId = computed<string>(() => headingPreview.get(props.previewKey)?.typeId ?? suggestHeadingType(source.value));
-const options = computed<ExplicitHeadingOptions>(() => {
-  // Normalised through the parser so stale or hand-edited storage is harmless.
-  const stored = headingPreview.get(props.previewKey)?.options ?? {};
-  const optionString = Object.entries(stored).map(([name, value]) => `--${name} ${value}`).join(" ");
-  return parseHeadingInfo(`${typeId.value} ${optionString}`).options;
-});
-const setType = (value: string) => headingPreview.update(props.previewKey, { typeId: value });
-const setOptions = (value: ExplicitHeadingOptions) => headingPreview.update(props.previewKey, { options: value });
-
-const conversion = computed(() => convertHeadingBlock(source.value, typeId.value, options.value));
-
-const tab = ref<"preview" | "gallery">("preview");
-const showCode = ref(false);
-const showWarnings = ref(false);
-const renderError = ref<string | null>(null);
-const showCodePane = computed(() => conversion.value.ok && (showCode.value || conversion.value.language !== "mermaid"));
-
-const viewportRef = ref<HTMLDivElement | null>(null);
-const containerRef = ref<HTMLDivElement | null>(null);
-const {
-  zoomPercent, transformStyle, zoomIn, zoomOut, resetZoom, fitToView,
-  startPan, doPan, endPan, handleWheel,
-} = useZoomPan();
-const fit = () => fitToView(containerRef.value, viewportRef.value);
-let needsFit = true;
-
+// Rendering
+const containers = new Map<string, HTMLElement>();
+const setContainer = (key: string, el: unknown) => {
+  if (el instanceof HTMLElement) containers.set(key, el);
+  else containers.delete(key);
+};
+const renderErrors = ref<Record<string, string>>({});
 const isDark = ref(isDocumentDark());
 let renderToken = 0;
 
 const render = async () => {
   const token = ++renderToken;
-  renderError.value = null;
+  renderErrors.value = {};
   await nextTick();
-  const container = containerRef.value;
-  if (!container || tab.value !== "preview") return;
-  const result = conversion.value;
-  if (!result.ok || result.language !== "mermaid") {
-    container.innerHTML = "";
-    return;
-  }
+  if (tab.value !== "diagrams") return;
   ensureElkLayoutLoaders();
   initializeMermaidForEditor(isDark.value);
-  try {
-    const { svg } = await mermaid.render(`mermaid-heading-file-${token}`, result.code.replace(/\\n/g, "<br/>"));
+  for (const [index, block] of blocks.value.entries()) {
     if (token !== renderToken) return;
-    container.innerHTML = svg;
-    await fixMermaidViewBox(container);
-    if (isDark.value) repaintMermaidDark(container);
-    if (needsFit) {
-      needsFit = false;
-      await fit();
+    const key = blockKey(block, index);
+    const container = containers.get(key);
+    if (!container) continue;
+    if (!block.diagrams.length) {
+      container.innerHTML = "";
+      continue;
     }
-  } catch (e: unknown) {
-    if (token !== renderToken) return;
-    container.innerHTML = "";
-    renderError.value = e instanceof Error ? e.message : t.value.diagramError;
+    try {
+      await renderHeadingDiagrams(container, block.diagrams, {
+        idPrefix: `mermaid-heading-file-${token}-${index}`,
+        isDark: isDark.value,
+        plantumlNote: t.value.headingDiagramPlantumlNote,
+        isCurrent: () => token === renderToken,
+      });
+    } catch (e: unknown) {
+      if (token !== renderToken) return;
+      container.innerHTML = "";
+      renderErrors.value = { ...renderErrors.value, [key]: e instanceof Error ? e.message : t.value.diagramError };
+    }
   }
 };
 
-watch(conversion, render);
+watch(blocks, render);
 watch(isDark, render);
-watch(typeId, () => { needsFit = true; });
-watch(tab, (value) => { if (value === "preview") render(); });
-watch(showCodePane, (value) => { if (!value) render(); });
-
-const adopt = (item: HeadingGalleryItem) => {
-  headingPreview.update(props.previewKey, { typeId: item.typeId, options: item.options });
-};
-const adoptAndPreview = (item: HeadingGalleryItem) => {
-  adopt(item);
-  tab.value = "preview";
-};
+watch(tab, (value) => { if (value === "diagrams") render(); });
 
 let darkObserver: MutationObserver | null = null;
 onMounted(() => {
@@ -147,90 +141,83 @@ onUnmounted(() => {
 
 <template>
   <div class="heading-file-preview" data-testid="heading-file-preview">
-    <div class="heading-file-controls">
-      <HeadingDiagramOptionBar
-        :source="source"
-        :type-id="typeId"
-        :options="options"
-        @update:type-id="setType"
-        @update:options="setOptions"
-      />
-    </div>
     <div class="heading-file-toolbar">
       <div class="heading-file-tabs" role="tablist">
         <button
           role="tab"
           class="heading-file-tab"
-          :class="{ active: tab === 'preview' }"
-          :aria-selected="tab === 'preview'"
-          data-testid="heading-file-tab-preview"
-          @click="tab = 'preview'"
-        >{{ t.headingDiagramPreviewTab }}</button>
+          :class="{ active: tab === 'diagrams' }"
+          :aria-selected="tab === 'diagrams'"
+          data-testid="heading-file-tab-diagrams"
+          @click="tab = 'diagrams'"
+        >{{ t.headingPreviewTabDiagrams }}</button>
         <button
           role="tab"
           class="heading-file-tab"
-          :class="{ active: tab === 'gallery' }"
-          :aria-selected="tab === 'gallery'"
-          :title="t.headingDiagramGalleryHint"
-          data-testid="heading-file-tab-gallery"
-          @click="tab = 'gallery'"
-        >{{ t.headingDiagramGalleryTab }}</button>
+          :class="{ active: tab === 'output' }"
+          :aria-selected="tab === 'output'"
+          data-testid="heading-file-tab-output"
+          @click="tab = 'output'"
+        >{{ t.headingPreviewTabOutput }}</button>
       </div>
-      <template v-if="tab === 'preview'">
-        <button class="heading-file-btn" :title="t.zoomOut" @click="zoomOut">−</button>
-        <span class="heading-file-zoom">{{ zoomPercent }}%</span>
-        <button class="heading-file-btn" :title="t.zoomIn" @click="zoomIn">+</button>
-        <button class="heading-file-btn" @click="resetZoom">{{ t.reset }}</button>
-        <button class="heading-file-btn" @click="fit">{{ t.fit }}</button>
-        <button
-          class="heading-file-btn"
-          :class="{ active: showCodePane }"
-          :disabled="!conversion.ok || conversion.language !== 'mermaid'"
-          @click="showCode = !showCode"
-        >{{ t.headingDiagramGeneratedCode }}</button>
-      </template>
       <button
-        v-if="conversion.warnings.length"
+        v-if="tab === 'output'"
+        class="heading-file-btn"
+        :disabled="run.exitCode !== 0"
+        data-testid="heading-file-copy"
+        @click="copyOutput"
+      >{{ copied ? t.headingPreviewCopied : t.headingPreviewCopy }}</button>
+      <button
+        v-if="run.log.length"
         class="heading-file-btn heading-file-warning-btn"
-        :class="{ active: showWarnings }"
+        :class="{ active: showLog, error: run.exitCode !== 0 }"
         data-testid="heading-file-warnings-toggle"
-        @click="showWarnings = !showWarnings"
-      >⚠ {{ conversion.warnings.length }}</button>
+        @click="showLog = !showLog"
+      >{{ run.exitCode !== 0 ? '✖' : '⚠' }} {{ run.log.length }}</button>
       <span class="heading-file-note" :title="t.headingPreviewFileNote">{{ t.headingPreviewFileNote }}</span>
     </div>
-    <ul v-if="showWarnings && conversion.warnings.length" class="heading-file-warnings" data-testid="heading-file-warnings">
-      <li v-for="(warning, index) in conversion.warnings" :key="index">{{ warning }}</li>
+    <ul v-if="showLog && run.log.length" class="heading-file-warnings" data-testid="heading-file-warnings">
+      <li v-for="(line, index) in run.log" :key="index" :class="{ error: line.startsWith('error:') }">{{ line }}</li>
     </ul>
 
-    <HeadingDiagramGallery
-      v-if="tab === 'gallery'"
-      :source="source"
-      :type-id="typeId"
-      :options="options"
-      @select="adopt"
-      @select-and-preview="adoptAndPreview"
-    />
-    <template v-else>
-      <div v-if="!conversion.ok || renderError" class="heading-file-error" data-testid="heading-file-error">
-        {{ conversion.error ?? renderError }}
+    <div v-if="tab === 'output'" class="heading-file-body">
+      <div v-if="run.exitCode !== 0" class="heading-file-error" data-testid="heading-file-error">
+        {{ t.headingPreviewOutputFailed }}<br />{{ run.errors.join('\n') }}
       </div>
-      <div v-if="showCodePane" class="heading-file-code-pane">
-        <div v-if="conversion.language !== 'mermaid'" class="heading-file-code-note">{{ t.headingDiagramPlantumlNote }}</div>
-        <pre class="heading-file-code" data-testid="heading-file-code">{{ conversion.code }}</pre>
+      <pre v-else class="heading-file-code" data-testid="heading-file-output">{{ run.outputText }}</pre>
+    </div>
+
+    <div v-else class="heading-file-body">
+      <div v-if="!blocks.length" class="heading-file-empty" data-testid="heading-file-empty">
+        <p>{{ t.headingPreviewNoBlocks }}</p>
+        <template v-if="canWrap">
+          <p>{{ t.headingPreviewWrapHint }}</p>
+          <button class="heading-file-btn" data-testid="heading-file-wrap" @click="wrapInBlock">{{ t.headingPreviewWrap }}</button>
+        </template>
       </div>
-      <div
-        v-show="!showCodePane && conversion.ok"
-        ref="viewportRef"
-        class="heading-file-viewport"
-        @mousedown="startPan"
-        @mousemove="doPan"
-        @mouseup="endPan"
-        @mouseleave="endPan"
-        @wheel="handleWheel"
+      <section
+        v-for="(block, index) in blocks"
+        :key="blockKey(block, index)"
+        class="heading-file-block"
+        :class="{ 'not-processed': !block.processed }"
+        data-testid="heading-file-block"
       >
-        <div ref="containerRef" class="heading-file-content" data-testid="heading-file-diagram" :style="transformStyle"></div>
-      </div>
-    </template>
+        <header class="heading-file-block-header">
+          <span class="heading-file-block-line">{{ t.headingPreviewBlock(block.startLineNo) }}</span>
+          <code v-if="block.optionString.trim()" class="heading-file-block-info">{{ block.optionString.trim() }}</code>
+        </header>
+        <div v-if="!block.processed" class="heading-file-block-note">{{ t.headingPreviewNotProcessed }}</div>
+        <div v-if="block.error || renderErrors[blockKey(block, index)]" class="heading-file-error" data-testid="heading-file-error">
+          {{ block.error ?? renderErrors[blockKey(block, index)] }}
+        </div>
+        <div
+          v-show="block.diagrams.length > 0"
+          :ref="(el) => setContainer(blockKey(block, index), el)"
+          class="heading-file-content"
+          data-testid="heading-file-diagram"
+        ></div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -241,16 +228,6 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   background: var(--bg-primary);
-}
-
-.heading-file-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border-primary);
-  background: var(--bg-secondary);
 }
 
 .heading-file-toolbar {
@@ -315,11 +292,8 @@ onUnmounted(() => {
   color: var(--warning-color, #b45309);
 }
 
-.heading-file-zoom {
-  min-width: 40px;
-  font-size: 12px;
-  text-align: center;
-  color: var(--text-secondary);
+.heading-file-warning-btn.error {
+  color: var(--error-color, #dc2626);
 }
 
 .heading-file-note {
@@ -343,10 +317,57 @@ onUnmounted(() => {
   color: var(--warning-color, #b45309);
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-primary);
+  user-select: text;
+}
+
+.heading-file-warnings li.error {
+  color: var(--error-color, #dc2626);
+}
+
+.heading-file-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+
+.heading-file-empty {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.heading-file-block + .heading-file-block {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--border-primary);
+}
+
+.heading-file-block.not-processed {
+  opacity: 0.7;
+}
+
+.heading-file-block-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.heading-file-block-info {
+  font-family: "Fira Code", "Consolas", monospace;
+  color: var(--text-primary);
+}
+
+.heading-file-block-note {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .heading-file-error {
-  margin: 12px;
+  margin-bottom: 8px;
   padding: 10px 12px;
   font-size: 13px;
   white-space: pre-wrap;
@@ -354,19 +375,7 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--error-color, #dc2626) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--error-color, #dc2626) 40%, transparent);
   border-radius: 6px;
-}
-
-.heading-file-code-pane {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px;
-}
-
-.heading-file-code-note {
-  margin-bottom: 8px;
-  font-size: 12px;
-  color: var(--text-muted);
+  user-select: text;
 }
 
 .heading-file-code {
@@ -383,20 +392,13 @@ onUnmounted(() => {
   user-select: text;
 }
 
-.heading-file-viewport {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  cursor: grab;
-  user-select: none;
-}
-
 .heading-file-content {
   display: flex;
   justify-content: center;
-  align-items: center;
-  min-height: 100%;
-  padding: 20px;
-  transition: transform 0.1s ease-out;
+}
+
+.heading-file-content :deep(svg) {
+  max-width: 100%;
+  height: auto;
 }
 </style>

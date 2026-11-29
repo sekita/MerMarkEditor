@@ -14,15 +14,20 @@ import {
   ensureElkLayoutLoaders,
   fixMermaidViewBox,
   initializeMermaidForEditor,
+  renderHeadingDiagrams,
   repaintMermaidDark,
 } from "../utils/mermaid-render-helpers";
 import {
-  buildHeadingOptionString,
+  DEFAULT_HEADING_TYPE,
+  buildHeadingInfo,
   convertHeadingBlock,
   headingSampleFor,
-  parseHeadingInfo,
-  type ExplicitHeadingOptions,
+  headingTypesLabel,
+  parseHeadingSettings,
+  type HeadingConversion,
+  type HeadingDiagram,
   type HeadingGalleryItem,
+  type HeadingSettings,
 } from "../utils/heading2diagram";
 
 
@@ -35,10 +40,8 @@ const props = defineProps<{
       printScale: number;
       userWidth: number | null;
       splitRatio: number;
-      /** Heading-format mode (heading2diagram): diagram type id, or null for plain Mermaid. */
-      headingType?: string | null;
-      /** CLI-style options for heading-format mode (`--direction LR ...`). */
-      headingOptions?: string;
+      /** Heading-format mode (heading2diagram): block options (`-t hier-flow ...`), or null for plain Mermaid. */
+      headingInfo?: string | null;
     };
   };
   updateAttributes: (attrs: Record<string, unknown>) => void;
@@ -62,8 +65,9 @@ const setDiagramSize = (size: number) => {
 // Apply size directly to SVG element
 const applySvgSize = () => {
   if (!containerRef.value) return;
-  const svg = containerRef.value.querySelector('svg');
-  if (svg) {
+  // A heading-format block may give several diagrams: size every one.
+  const svgs = containerRef.value.querySelectorAll<SVGElement>(':scope > svg, .heading-diagram-unit > svg');
+  for (const svg of Array.from(svgs)) {
     const size = diagramSize.value;
     svg.style.width = `${size}%`;
     svg.style.maxWidth = `${size}%`;
@@ -183,43 +187,60 @@ const showTemplateModal = ref(false);
 const isDark = ref(document.documentElement.classList.contains("dark"));
 
 // ===== Heading-format mode (heading2diagram) =====
-// When `headingType` is set, `code` holds heading-format text (`# A`, `## B`…)
-// which is converted to Mermaid right before rendering. The document keeps
-// the heading text; the generated Mermaid is never written to disk.
-const isHeadingMode = computed(() => !!props.node.attrs.headingType);
+// When `headingInfo` is set, `code` holds heading-format text (`# A`, `## B`…)
+// and `headingInfo` the block options (`-t hier-flow --direction LR`). The
+// text is converted right before rendering, exactly as heading2diagram 2.0.0
+// converts the block; the document keeps the heading text.
+const isHeadingMode = computed(() => props.node.attrs.headingInfo !== null && props.node.attrs.headingInfo !== undefined);
+const savedHeadingParse = computed(() => parseHeadingSettings(props.node.attrs.headingInfo ?? ""));
+/** Badge text: the types (`hier-flow`, `fishBone + pie`, `auto`), or `!` for broken options. */
+const headingBadgeLabel = computed(() =>
+  savedHeadingParse.value.settings ? headingTypesLabel(savedHeadingParse.value.settings.types) : "!",
+);
 /** Warnings from the last conversion of the saved source (shown on the badge). */
 const headingWarnings = ref<string[]>([]);
-/** Generated non-Mermaid (PlantUML) code, shown as text because it cannot be rendered. */
-const generatedCodeText = ref<string | null>(null);
 
-// Editing state: `editHeadingType === null` means the editor holds plain Mermaid.
-const editHeadingType = ref<string | null>(props.node.attrs.headingType ?? null);
-const editHeadingOptions = ref<ExplicitHeadingOptions>({});
-const isEditHeading = computed(() => editHeadingType.value !== null);
+/** Conversion warnings, plus a note for the pre-2.0 option form (`hier-flow` without `-t`). */
+const conversionWarnings = (conversion: HeadingConversion, info: string): string[] =>
+  parseHeadingSettings(info).legacy ? [t.value.headingDiagramLegacyInfo, ...conversion.warnings] : conversion.warnings;
+
+// Editing state: `editHeadingInfo === null` means the editor holds plain Mermaid.
+const editHeadingInfo = ref<string | null>(props.node.attrs.headingInfo ?? null);
+const isEditHeading = computed(() => editHeadingInfo.value !== null);
+const editHeadingSettings = computed<HeadingSettings | null>(() =>
+  editHeadingInfo.value === null ? null : parseHeadingSettings(editHeadingInfo.value).settings,
+);
 const previewWarnings = ref<string[]>([]);
+/** What replaces the block in heading2diagram's output (fenced diagram sources). */
 const previewGeneratedCode = ref("");
-const previewLanguage = ref<"mermaid" | "plantuml">("mermaid");
+const previewDiagrams = ref<HeadingDiagram[]>([]);
 const showGeneratedCode = ref(false);
-/** The preview pane shows text instead of a diagram (toggle, or PlantUML output). */
-const showPreviewCode = computed(
-  () => isEditHeading.value && (showGeneratedCode.value || previewLanguage.value !== "mermaid"),
+/** The preview pane shows the generated code instead of the diagrams. */
+const showPreviewCode = computed(() => isEditHeading.value && showGeneratedCode.value);
+/** "Convert to Mermaid" needs exactly one Mermaid diagram. */
+const canConvertToMermaid = computed(() =>
+  !previewError.value && previewDiagrams.value.length === 1 && previewDiagrams.value[0].language === "mermaid",
 );
 
-
-
 const insertHeadingSample = () => {
-  if (editHeadingType.value) editCode.value = headingSampleFor(editHeadingType.value);
+  if (editHeadingInfo.value === null) return;
+  editCode.value = headingSampleFor(editHeadingSettings.value?.types?.[0] ?? DEFAULT_HEADING_TYPE);
 };
 
 /** Swap the heading text for the Mermaid it generates, for manual fine-tuning.
  *  Nothing is stored until the user presses Save. */
 const convertEditToMermaid = () => {
-  if (!editHeadingType.value) return;
-  const conversion = convertHeadingBlock(editCode.value, editHeadingType.value, editHeadingOptions.value);
-  if (!conversion.ok || conversion.language !== "mermaid") return;
-  editCode.value = conversion.code;
-  editHeadingType.value = null;
+  if (editHeadingInfo.value === null) return;
+  const conversion = convertHeadingBlock(editCode.value, editHeadingInfo.value);
+  const [diagram] = conversion.diagrams;
+  if (!conversion.ok || conversion.diagrams.length !== 1 || diagram.language !== "mermaid") return;
+  editCode.value = diagram.code;
+  editHeadingInfo.value = null;
   showGeneratedCode.value = false;
+};
+
+const setEditHeadingInfo = (info: string) => {
+  editHeadingInfo.value = info;
 };
 
 // Live preview rendering (debounced)
@@ -297,23 +318,24 @@ const renderPreview = async () => {
     const id = `mermaid-preview-${Date.now()}`;
     // When the AI proposed a candidate, render that instead of the user's
     // in-progress edits so they can review before clicking Apply.
-    let sourceForPreview = aiPreviewCode.value ?? editCode.value;
-    if (isEditHeading.value) {
-      const conversion = convertHeadingBlock(editCode.value, editHeadingType.value, editHeadingOptions.value);
-      previewWarnings.value = conversion.warnings;
-      previewGeneratedCode.value = conversion.code;
-      previewLanguage.value = conversion.language;
+    const sourceForPreview = aiPreviewCode.value ?? editCode.value;
+    if (editHeadingInfo.value !== null) {
+      const conversion = convertHeadingBlock(editCode.value, editHeadingInfo.value);
+      previewWarnings.value = conversionWarnings(conversion, editHeadingInfo.value);
+      previewGeneratedCode.value = conversion.replacement;
+      previewDiagrams.value = conversion.diagrams;
       if (!conversion.ok) throw new Error(conversion.error ?? t.value.diagramError);
-      if (conversion.language !== "mermaid") {
-        // PlantUML output: nothing to draw, the pane shows the generated code.
-        previewContainerRef.value.innerHTML = "";
-        return;
-      }
-      sourceForPreview = conversion.code;
-    } else {
-      previewWarnings.value = [];
-      previewLanguage.value = "mermaid";
+      // One Mermaid diagram is drawn as usual; several diagrams (or PlantUML,
+      // shown as code) are stacked.
+      await renderHeadingDiagrams(previewContainerRef.value, conversion.diagrams, {
+        idPrefix: id,
+        isDark: isDark.value,
+        plantumlNote: t.value.headingDiagramPlantumlNote,
+      });
+      return;
     }
+    previewWarnings.value = [];
+    previewDiagrams.value = [];
     const codeForRender = sourceForPreview
       .replace(/__BR__/g, '<br/>')
       .replace(/\\n/g, '<br/>');
@@ -452,25 +474,23 @@ const renderMermaid = async () => {
     // Convert placeholder back to <br> for mermaid rendering. When an AI
     // preview is active we render that instead so the user sees the proposed
     // change in place — the saved attr stays untouched until Apply.
-    let sourceCode = aiPreviewCode.value ?? props.node.attrs.code;
+    const sourceCode = aiPreviewCode.value ?? props.node.attrs.code;
     if (isHeadingMode.value) {
-      const conversion = convertHeadingBlock(
-        props.node.attrs.code,
-        props.node.attrs.headingType,
-        props.node.attrs.headingOptions,
-      );
-      headingWarnings.value = conversion.warnings;
+      const info = props.node.attrs.headingInfo ?? "";
+      const conversion = convertHeadingBlock(props.node.attrs.code, info);
+      headingWarnings.value = conversionWarnings(conversion, info);
       if (!conversion.ok) throw new Error(conversion.error ?? t.value.diagramError);
-      if (conversion.language !== "mermaid") {
-        generatedCodeText.value = conversion.code;
-        containerRef.value.innerHTML = "";
-        return;
-      }
-      sourceCode = conversion.code;
-    } else {
-      headingWarnings.value = [];
+      const container = containerRef.value;
+      await renderHeadingDiagrams(container, conversion.diagrams, {
+        idPrefix: id,
+        isDark: isDark.value,
+        plantumlNote: t.value.headingDiagramPlantumlNote,
+        isCurrent: () => container.isConnected,
+      });
+      applySvgSize();
+      return;
     }
-    generatedCodeText.value = null;
+    headingWarnings.value = [];
     const codeForRender = sourceCode
       .replace(/__BR__/g, '<br/>')
       .replace(/\\n/g, '<br/>');
@@ -483,7 +503,6 @@ const renderMermaid = async () => {
     if (isDark.value) repaintMermaidDark(containerRef.value);
   } catch (e: unknown) {
     error.value = e instanceof Error ? e.message : t.value.diagramError;
-    generatedCodeText.value = null;
     if (containerRef.value) containerRef.value.innerHTML = "";
   }
 };
@@ -514,7 +533,7 @@ onUnmounted(() => {
 });
 
 watch(
-  () => [props.node.attrs.code, props.node.attrs.headingType, props.node.attrs.headingOptions],
+  () => [props.node.attrs.code, props.node.attrs.headingInfo],
   () => {
     renderMermaid();
   }
@@ -540,17 +559,15 @@ watch(
 /** Loads the saved node state into the editing refs. */
 const resetEditState = () => {
   headingPreviewTab.value = "preview";
-  const headingType = props.node.attrs.headingType ?? null;
-  editHeadingType.value = headingType;
+  const headingInfo = props.node.attrs.headingInfo ?? null;
+  editHeadingInfo.value = headingInfo;
   showGeneratedCode.value = false;
-  if (headingType) {
+  if (headingInfo !== null) {
     // Heading text is stored verbatim.
     editCode.value = props.node.attrs.code;
-    editHeadingOptions.value = parseHeadingInfo(`${headingType} ${props.node.attrs.headingOptions ?? ""}`).options;
   } else {
     // Show <br> tags to user during editing (convert placeholder to actual syntax)
     editCode.value = props.node.attrs.code.replace(/__BR__/g, '<br/>');
-    editHeadingOptions.value = {};
   }
 };
 
@@ -562,18 +579,20 @@ const startEdit = () => {
 };
 
 const saveEdit = () => {
-  if (editHeadingType.value) {
+  if (editHeadingInfo.value !== null) {
+    // Saved in the heading2diagram 2.0.0 form (`-t type ...`); options that
+    // cannot be parsed are kept as typed so nothing is lost.
+    const parsed = parseHeadingSettings(editHeadingInfo.value);
     props.updateAttributes({
       code: editCode.value.replace(/\s+$/, ''),
-      headingType: editHeadingType.value,
-      headingOptions: buildHeadingOptionString(editHeadingType.value, editHeadingOptions.value),
+      headingInfo: parsed.settings ? buildHeadingInfo(parsed.settings) : editHeadingInfo.value.trim(),
     });
   } else {
     // Convert <br> tags back to placeholder for safe storage
     const safeCode = editCode.value.replace(/<br\s*\/?>/gi, '__BR__');
     props.updateAttributes(
       isHeadingMode.value
-        ? { code: safeCode, headingType: null, headingOptions: "" } // converted to plain Mermaid
+        ? { code: safeCode, headingInfo: null } // converted to plain Mermaid
         : { code: safeCode },
     );
   }
@@ -602,7 +621,7 @@ watch(editCode, () => {
 });
 
 // Heading-format mode: type / option changes redraw immediately.
-watch([editHeadingType, editHeadingOptions], () => {
+watch(editHeadingInfo, () => {
   if (isEditing.value) {
     if (previewTimeout) clearTimeout(previewTimeout);
     renderPreview();
@@ -625,8 +644,7 @@ watch(isGalleryOpen, async (open) => {
 
 /** Click: take over the card's type and options (Save still writes them). */
 const applyGalleryItem = (item: HeadingGalleryItem) => {
-  editHeadingType.value = item.typeId;
-  editHeadingOptions.value = { ...item.options };
+  editHeadingInfo.value = buildHeadingInfo(item.settings);
 };
 /** Double-click: take over the settings and look at the full-size preview. */
 const applyGalleryItemAndPreview = (item: HeadingGalleryItem) => {
@@ -649,7 +667,7 @@ watch(aiPreviewCode, () => {
     class="mermaid-wrapper"
     :class="{ selected: props.selected, resizing: isResizing, 'has-user-width': !!userWidth }"
     :data-code="encodeURIComponent(props.node.attrs.code)"
-    :data-heading-type="props.node.attrs.headingType || undefined"
+    :data-heading-type="isHeadingMode ? headingBadgeLabel : undefined"
     :style="wrapperStyle"
   >
     <!-- Heading-format block: type badge (+ warning count) so it can be told
@@ -659,7 +677,7 @@ watch(aiPreviewCode, () => {
       class="heading-diagram-badge"
       :class="{ 'has-warnings': headingWarnings.length > 0 }"
       :title="headingWarnings.join('\n') || t.headingDiagram"
-    >{{ props.node.attrs.headingType }}<template v-if="headingWarnings.length"> ⚠ {{ headingWarnings.length }}</template></span>
+    >{{ headingBadgeLabel }}<template v-if="headingWarnings.length"> ⚠ {{ headingWarnings.length }}</template></span>
 
     <!-- Compact floating toolbar — appears on hover or when selected.
          Replaces the previous full-width header + standalone zoom row that
@@ -748,10 +766,9 @@ watch(aiPreviewCode, () => {
           <!-- Heading-format mode: diagram type + the options that apply to it -->
           <div v-if="isEditHeading" class="editor-topbar-templates heading-controls">
             <HeadingDiagramOptionBar
-              v-if="editHeadingType"
-              v-model:type-id="editHeadingType"
-              v-model:options="editHeadingOptions"
+              :info="editHeadingInfo ?? ''"
               :source="editCode"
+              @update:info="setEditHeadingInfo"
             />
             <button class="btn-template" :title="t.headingDiagramSampleHint" @click="insertHeadingSample">
               {{ t.headingDiagramSample }}
@@ -759,7 +776,7 @@ watch(aiPreviewCode, () => {
             <button
               class="btn-template"
               :title="t.headingDiagramToMermaidHint"
-              :disabled="previewLanguage !== 'mermaid' || !!previewError"
+              :disabled="!canConvertToMermaid"
               @click="convertEditToMermaid"
             >
               {{ t.headingDiagramToMermaid }}
@@ -856,7 +873,8 @@ watch(aiPreviewCode, () => {
                 v-if="isEditHeading"
                 class="btn-zoom-text"
                 :class="{ active: showPreviewCode }"
-                :disabled="previewLanguage !== 'mermaid'"
+                :disabled="!previewGeneratedCode"
+                data-testid="heading-generated-toggle"
                 @click="showGeneratedCode = !showGeneratedCode"
               >{{ t.headingDiagramGeneratedCode }}</button>
               <div v-if="previewError" class="preview-error-inline" :title="previewError">{{ previewError }}</div>
@@ -865,10 +883,9 @@ watch(aiPreviewCode, () => {
             </div>
             <!-- Gallery: the same source under every applicable type and option value -->
             <HeadingDiagramGallery
-              v-if="isGalleryOpen && editHeadingType"
+              v-if="isGalleryOpen && editHeadingSettings"
               :source="editCode"
-              :type-id="editHeadingType"
-              :options="editHeadingOptions"
+              :settings="editHeadingSettings"
               @select="applyGalleryItem"
               @select-and-preview="applyGalleryItemAndPreview"
             />
@@ -876,7 +893,6 @@ watch(aiPreviewCode, () => {
             <!-- Input-condition errors need the full text, not the one-line toolbar slot. -->
             <div v-if="isEditHeading && previewError" class="mermaid-error heading-preview-error" data-testid="heading-error">{{ previewError }}</div>
             <div v-if="showPreviewCode && !previewError" class="heading-generated-pane">
-              <div v-if="previewLanguage !== 'mermaid'" class="heading-generated-note">{{ t.headingDiagramPlantumlNote }}</div>
               <pre class="heading-generated-code" data-testid="heading-generated-code">{{ previewGeneratedCode }}</pre>
             </div>
             <div
@@ -905,17 +921,11 @@ watch(aiPreviewCode, () => {
       {{ error }}
     </div>
 
-    <!-- Heading-format block whose type generates PlantUML: show the code. -->
-    <div v-if="generatedCodeText !== null && !isEditing" class="heading-generated-block">
-      <div class="heading-generated-note">{{ t.headingDiagramPlantumlNote }}</div>
-      <pre class="heading-generated-code">{{ generatedCodeText }}</pre>
-    </div>
-
     <!-- Viewport with pan/zoom -->
     <div
       ref="viewportRef"
       class="mermaid-viewport"
-      :class="{ hidden: isEditing || generatedCodeText !== null }"
+      :class="{ hidden: isEditing }"
       @mouseenter="handleViewportMouseEnter"
       @mousedown="startPan"
       @mousemove="doPan"
@@ -1957,4 +1967,46 @@ html.dark .mermaid-content :deep(svg .node g > path) {
   height: auto !important;
 }
 
+</style>
+
+<style>
+/* Diagrams of a heading-format block that gives several diagrams (or PlantUML,
+   shown as code). Injected as HTML by renderHeadingDiagrams, hence global. */
+.heading-diagram-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+}
+
+.heading-diagram-unit {
+  max-width: 100%;
+}
+
+.heading-diagram-unit-code {
+  align-self: stretch;
+  text-align: left;
+}
+
+.heading-diagram-unit .heading-generated-note {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.heading-diagram-unit .heading-generated-code {
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  font-family: "Fira Code", "Consolas", monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: 6px;
+  user-select: text;
+}
 </style>

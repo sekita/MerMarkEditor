@@ -4,9 +4,31 @@ import MermaidNode from "../components/MermaidNode.vue";
 import {
   DEFAULT_HEADING_SOURCE,
   DEFAULT_HEADING_TYPE,
+  encodeHeadingInfo,
+  headingInfoFor,
   isHeadingTypeId,
 } from "../utils/heading2diagram";
 import { applyHeadingsToDiagram } from "./heading-diagram/headingsToDiagram";
+
+/**
+ * Block options of a heading-format node from its HTML: `data-heading-info`
+ * (URI-encoded), or the `data-heading-type` / `data-heading-options` pair
+ * written before heading2diagram 2.0.0 support. null = plain Mermaid.
+ */
+function readHeadingInfo(element: HTMLElement): string | null {
+  const info = element.getAttribute("data-heading-info");
+  if (info !== null) {
+    try {
+      return decodeURIComponent(info);
+    } catch {
+      return info;
+    }
+  }
+  const legacyType = element.getAttribute("data-heading-type");
+  if (!isHeadingTypeId(legacyType)) return null;
+  const legacyOptions = element.getAttribute("data-heading-options") || "";
+  return `-t ${legacyType}${legacyOptions ? ` ${legacyOptions}` : ""}`;
+}
 
 export interface MermaidOptions {
   HTMLAttributes: Record<string, unknown>;
@@ -17,7 +39,7 @@ declare module "@tiptap/core" {
     mermaid: {
       insertMermaid: (code?: string) => ReturnType;
       /** Inserts a heading-format block (heading2diagram) rendered as a diagram. */
-      insertHeadingDiagram: (code?: string, typeId?: string) => ReturnType;
+      insertHeadingDiagram: (code?: string, info?: string) => ReturnType;
       /** Converts the selected headings (or the run around the cursor) into a heading-format diagram. */
       convertHeadingsToDiagram: () => ReturnType;
     };
@@ -96,27 +118,16 @@ export const MermaidExtension = Node.create<MermaidOptions>({
       /**
        * Heading-format mode (heading2diagram). `null` = the node holds plain
        * Mermaid source. Otherwise `code` holds heading-format text and this is
-       * the diagram type id (`hier-flow`, `pie`, ...) it is converted to before
-       * rendering. Saved as a ```heading2diagram fenced block.
+       * the block options written after `heading2diagram` on the opening fence
+       * line (`-t hier-flow --direction LR`; '' = every type the input
+       * satisfies), kept as written. Saved as a ```heading2diagram fenced block.
        */
-      headingType: {
+      headingInfo: {
         default: null as string | null,
-        parseHTML: (element) => {
-          const value = element.getAttribute("data-heading-type");
-          return isHeadingTypeId(value) ? value : null;
-        },
+        parseHTML: (element) => readHeadingInfo(element),
         renderHTML: (attributes) => {
-          if (!attributes.headingType) return {};
-          return { "data-heading-type": String(attributes.headingType) };
-        },
-      },
-      /** CLI-style options for heading-format mode, e.g. `--direction LR`. */
-      headingOptions: {
-        default: "",
-        parseHTML: (element) => element.getAttribute("data-heading-options") || "",
-        renderHTML: (attributes) => {
-          if (!attributes.headingType || !attributes.headingOptions) return {};
-          return { "data-heading-options": String(attributes.headingOptions) };
+          if (attributes.headingInfo === null || attributes.headingInfo === undefined) return {};
+          return { "data-heading-info": encodeHeadingInfo(String(attributes.headingInfo)) };
         },
       },
       /**
@@ -168,10 +179,9 @@ export const MermaidExtension = Node.create<MermaidOptions>({
             const n = parseFloat(dataSplit);
             if (Number.isFinite(n)) result.splitRatio = Math.max(20, Math.min(80, Math.round(n)));
           }
-          const headingType = dom.getAttribute("data-heading-type");
-          if (isHeadingTypeId(headingType)) {
-            result.headingType = headingType;
-            result.headingOptions = dom.getAttribute("data-heading-options") || "";
+          const headingInfo = readHeadingInfo(dom);
+          if (headingInfo !== null) {
+            result.headingInfo = headingInfo;
             // An empty heading block is still a block worth keeping.
             if (!dataCode) result.code = "";
           }
@@ -207,14 +217,13 @@ export const MermaidExtension = Node.create<MermaidOptions>({
           });
         },
       insertHeadingDiagram:
-        (code?: string, typeId?: string) =>
+        (code?: string, info?: string) =>
         ({ commands }) => {
           return commands.insertContent({
             type: this.name,
             attrs: {
               code: code || DEFAULT_HEADING_SOURCE,
-              headingType: isHeadingTypeId(typeId) ? typeId : DEFAULT_HEADING_TYPE,
-              headingOptions: "",
+              headingInfo: info ?? headingInfoFor(DEFAULT_HEADING_TYPE),
             },
           });
         },

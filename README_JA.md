@@ -349,7 +349,7 @@
 
 | プラットフォーム | ダウンロード |
 |----------|----------|
-| Windows  | [.exe / .msi インストーラー](https://github.com/Vesperino/MerMarkEditor/releases/latest) |
+| Windows  | [.exe / .msi インストーラー](https://github.com/Vesperino/MerMarkEditor/releases/latest)、または管理者権限なしで使えるポータブル版 .zip |
 | macOS    | [.dmg（ユニバーサル: Apple Silicon + Intel）](https://github.com/Vesperino/MerMarkEditor/releases/latest) |
 | Linux    | [.deb / .AppImage](https://github.com/Vesperino/MerMarkEditor/releases/latest) |
 
@@ -465,7 +465,7 @@ graph LR
 ツールバーの **見出し図** ボタン（または「挿入 → 見出し形式の図を挿入」）で、図をアウトラインとして記述できます。`#` の個数が階層の深さを表し、MerMark がアウトラインを Mermaid に変換して描画します。ファイルにはアウトラインそのものが保存されます。
 
 ~~~markdown
-```heading2diagram hier-flow --direction LR
+```heading2diagram -t hier-flow --direction LR
 # 会議の準備
 ## 議題の確定
 ## スタ;資料作成:#FAF
@@ -474,13 +474,14 @@ graph LR
 ```
 ~~~
 
-- `heading2diagram` の直後の語が図種です。`--direction`、`--layout`、`--line`、`--arrowDirection`、`--curve`、`--degree`、`--span`、`--radius`、`--blockWidth` は [heading2diagram](https://github.com/sekita/heading2diagram)（v1.1.0）のコマンドラインと同じ指定です。図種を省略すると `hier-flow` になります。
-- 描画できる図種: `hier-flow`、`hier-block`、`struct-flow`、`fishBone`、`pie`、`venn`、`quadrant`、`star`。PlantUML を生成する図種（`hier-mind`、`hier-mindlabel`、`table` 系）はプレビューの代わりに生成コードを表示します。
-- 各行には `|ラベル|`、線種、形状、`:#色` を付けられます（例: `### |確認|実線矢印;六角;提案書:#f88`）。詳細は[見出し形式文法](https://github.com/sekita/heading2diagram/blob/main/docs/見出し形式文法.md)を参照してください。
-- `star`（放射状の図）は、第1階層の1個を中心に、第2階層の要素を真上から時計回りに配置します。`--degree`（最初の要素の角度）、`--span`（ブロックが占める列数）、`--radius`（中心からの距離）、`--blockWidth`（配置計算に使うブロック幅）は数値で指定し、エディターでは入力欄に直接入力します（`--radius` と `--blockWidth` は空欄で自動）。
-- 図のエディターは入力に合わせてプレビューを更新し、警告（書き間違い、レベル飛び）の一覧と生成された Mermaid を表示します。手作業で調整したい場合は、通常の Mermaid 図に変換できます。
+- `heading2diagram` の後には [heading2diagram](https://github.com/sekita/heading2diagram) 2.0.0 のブロックオプションを書きます。`-t`（図種）、`--direction`、`--layout`、`--line`、`--arrowDirection`、`--curve`、`--degree`、`--span`、`--radius`、`--blockWidth` が使えます。`-t` を省略すると入力条件を満たす図種をすべて、`-t` に複数の図種を並べるとそれぞれの図を続けて描きます。以前の版で保存した `-t` なしのブロック（` ```heading2diagram hier-flow `）もそのまま読み込み、図のエディターで保存すると `-t` 形式に書き換えます。
+- 描画できる図種: `hier-flow`、`hier-block`、`struct-flow`、`fishBone`、`pie`、`venn`、`quadrant`、`star`、`genogram`。PlantUML を生成する図種（`hier-mind`、`hier-mindlabel`、`table` 系）はプレビューの代わりに生成コードを表示します。
+- 各行には `|ラベル|`、線種、形状、`:#色` を付けられます（例: `### |確認|実線矢印;六角;提案書:#f88`）。逆矢印・双方向矢印（`実線逆矢印`、`実線双方向矢印` など）は `hier-block` と `star` で描けます。詳細は[見出し形式文法](https://github.com/sekita/heading2diagram/blob/main/docs/見出し形式文法.md)を参照してください。
+- `star`（放射状の図）は、第1階層の1個を中心に、第2階層の要素を真上から時計回りに配置します。`--degree`（最初の要素の角度）と `--span`（ブロックが占める列数）は数値、`--radius` と `--blockWidth` は自動で決まる距離・ブロック幅に対する倍率です。`--layout tight` で詰めた配置になります。
+- `genogram`（家系図）は、各見出しを人物（`m` / `f` / `q` と名前）または `&結婚` / `&離婚` で結んだ夫婦とし、`#` の階層を世代として描きます。名前が `亡` で始まると故人、`本人` は本人、末尾の `＊` は強調です。
+- 図のエディターは入力に合わせてプレビューを更新し、警告（書き間違い、レベル飛び）の一覧と生成コードを表示します。ブロックオプションは「オプション」欄に直接入力することもできます。図が1つの Mermaid 図なら、通常の Mermaid 図に変換して手作業で調整できます。
 - **見出し→図** は、文書内に既にある見出しを図に変換します。見出しの中にカーソルを置く（または複数の見出しを選択する）と、連続した見出しが1つの見出し形式ブロックになります。
-- **見出し図プレビュー** は Code + Preview を開き、右側にファイル全体を heading2diagram の入力として描きます（`heading2diagram.py ファイル` と同じ扱い）。ファイルは変更されず、選んだ図種・オプションはファイルごとに記憶されます。右側はいつでも **Markdown** 表示に戻せます。
+- **見出し図プレビュー** は Code + Preview を開き、右側にファイルを `heading2diagram.py ファイル`（2.0.0）と同じように変換した結果を表示します。ブロックごとの図（開始行番号つき）、出力される Markdown、ファイル全体の行番号による警告・エラーを確認できます。ファイルは変更されません。見出しだけのファイル（1.1.0 の入力形式）は、ボタン1つでファイル全体をブロックで囲めます。右側はいつでも **Markdown** 表示に戻せます。
 - **一覧** タブでは、入力条件を満たすすべての図種と、現在の図種の各オプションの値ごとに描いた図を縮小表示で並べます。クリックするとその図種・オプションを反映し、ダブルクリックすると反映してプレビューに戻ります。
 
 ---
@@ -553,7 +554,7 @@ pnpm test:run
 - [Codycody31](https://github.com/Codycody31) - macOS と Linux への対応に心から感謝します！
 - [TipTap](https://tiptap.dev/) - ヘッドレスエディターフレームワーク
 - [Mermaid](https://mermaid.js.org/) - ダイアグラムとチャートの作成ツール
-- [heading2diagram](https://github.com/sekita/heading2diagram) - 見出し形式から図を生成する変換ツール（v1.1.0 を TypeScript へ移植）
+- [heading2diagram](https://github.com/sekita/heading2diagram) - 見出し形式から図を生成する変換ツール（v2.0.0 を TypeScript へ移植）
 - [Paged.js](https://pagedjs.org/) - PDF プレビューと WebKit 印刷のページレイアウト
 - [Tauri](https://tauri.app/) - デスクトップアプリケーションフレームワーク
 - [Vue.js](https://vuejs.org/) - プログレッシブ JavaScript フレームワーク
