@@ -189,7 +189,7 @@ const isDark = ref(document.documentElement.classList.contains("dark"));
 // ===== Heading-format mode (heading2diagram) =====
 // When `headingInfo` is set, `code` holds heading-format text (`# A`, `## B`…)
 // and `headingInfo` the block options (`-t hier-flow --direction LR`). The
-// text is converted right before rendering, exactly as heading2diagram 2.0.0
+// text is converted right before rendering, exactly as heading2diagram 2.1.0
 // converts the block; the document keeps the heading text.
 const isHeadingMode = computed(() => props.node.attrs.headingInfo !== null && props.node.attrs.headingInfo !== undefined);
 const savedHeadingParse = computed(() => parseHeadingSettings(props.node.attrs.headingInfo ?? ""));
@@ -580,7 +580,7 @@ const startEdit = () => {
 
 const saveEdit = () => {
   if (editHeadingInfo.value !== null) {
-    // Saved in the heading2diagram 2.0.0 form (`-t type ...`); options that
+    // Saved in the heading2diagram 2.x form (`-t type ...`); options that
     // cannot be parsed are kept as typed so nothing is lost.
     const parsed = parseHeadingSettings(editHeadingInfo.value);
     props.updateAttributes({

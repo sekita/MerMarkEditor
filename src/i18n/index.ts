@@ -158,7 +158,6 @@ export interface Translations {
   headingPreviewTabDiagrams: string;
   headingPreviewTabOutput: string;
   headingPreviewBlock: (line: number) => string;
-  headingPreviewNotProcessed: string;
   headingPreviewNoBlocks: string;
   headingPreviewWrapHint: string;
   headingPreviewWrap: string;

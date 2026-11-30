@@ -22,9 +22,9 @@
 ## rounded;Check equipment
 ```
 
-## star (--layout tight)
+## star (--layout spacyXY)
 
-```heading2diagram -t star --layout tight
+```heading2diagram -t star --layout spacyXY
 # circle;Meeting preparation:#ffd
 ## Finalize agenda
 ## |Previous minutes|solidArrow;Prepare materials

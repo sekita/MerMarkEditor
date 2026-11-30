@@ -20,19 +20,11 @@ N1 <===> N1_5
 
 ```mermaid
 block
-columns 14
-space:5 N1_1["Finalize agenda"]:4 space:5
-space:14
-space:14
-space:14
-N1_5["Check equipment"]:4 space:6 N1_2["Prepare materials"]:4
-space:14
-space:5 N1["Meeting preparation"]:4 space:5
-space:14
-space:14
-space:14
-space:14
-space:2 N1_4["Schedule"]:4 space:2 N1_3["Arrange venue"]:4 space:2
+columns 3
+space N1_1["Finalize agenda"] space
+N1_5["Check equipment"] space N1_2["Prepare materials"]
+space N1["Meeting preparation"] space
+N1_4["Schedule"] space N1_3["Arrange venue"]
 
 N1 ---> N1_1
 N1 <--- N1_2

@@ -40,7 +40,7 @@ test('heading-format blocks render as diagrams for every Mermaid-backed type', a
       '# 費用が高い', '## 効果が小さい', '### 中止', '## 効果が大きい', '### 段階導入', '### 試行',
     ]),
     fence('-t star --degree 30', starSource),
-    fence('-t star --layout tight', ['# 中心', '## |上|実線逆矢印;A', '## B', '## 点線双方向矢印;C']),
+    fence('-t star --layout spacyXY', ['# 中心', '## |上|実線逆矢印;A', '## B', '## 点線双方向矢印;C']),
     fence('-t genogram', genogramSource),
     'End.',
   ].join('\n\n');
@@ -134,7 +134,7 @@ test('edit a heading-format block: text, type and options, then save the heading
 
   // A type whose condition the text violates explains why, and typos are warned about.
   await editor.getByTestId('heading-type-select').selectOption('pie');
-  await expect(editor.getByTestId('heading-error')).toContainText('図種 pie の入力条件を満たさない');
+  await expect(editor.getByTestId('heading-error')).toContainText('図種 pie の入力条件違反');
   await editor.getByTestId('heading-type-select').selectOption('hier-block');
   await expect(editor.getByTestId('heading-error')).toHaveCount(0);
   await textarea.fill([...meeting, '## 六角;会場手配:#0FF', '##typo'].join('\n'));
@@ -147,7 +147,7 @@ test('edit a heading-format block: text, type and options, then save the heading
   await info.fill('-t hier-block --layout wide');
   await info.press('Enter');
   await expect(info).toHaveClass(/invalid/);
-  await expect(editor.getByTestId('heading-error')).toContainText("--layout の値 'wide' は選択肢外である");
+  await expect(editor.getByTestId('heading-error')).toContainText("argument --layout: invalid choice: 'wide'");
   await info.fill('-t hier-block --direction LR --layout tight');
   await info.press('Enter');
   await expect(editor.getByTestId('heading-error')).toHaveCount(0);
@@ -177,7 +177,7 @@ test('edit a heading-format block: text, type and options, then save the heading
   await expect(diagrams(page).first().locator('.mermaid-content svg')).toContainText('会場手配');
 });
 
-test('star: the numeric options are typed in, checked and saved', async ({ page }, testInfo) => {
+test('star: --degree is typed in and checked, the layout picked, and both saved', async ({ page }, testInfo) => {
   const original = ['Intro', '', fence('-t star', starSource), '', 'Outro'].join('\n');
   const fs = await setupTauriMocks(page, { initialFs: { [path]: original }, openFilePath: path });
   await page.goto('/');
@@ -192,7 +192,9 @@ test('star: the numeric options are typed in, checked and saved', async ({ page 
   await expect(editor.getByTestId('heading-option-direction')).toHaveCount(0);
   const degree = editor.getByTestId('heading-option-degree');
   await expect(degree).toHaveValue('0');
-  await expect(editor.getByTestId('heading-option-radius')).toHaveAttribute('placeholder', 'auto');
+  // --span / --radius / --blockWidth were removed in heading2diagram 2.1.0.
+  await expect(editor.getByTestId('heading-option-radius')).toHaveCount(0);
+  await expect(editor.getByTestId('heading-option-span')).toHaveCount(0);
 
   // An invalid number is marked and not applied; a valid one is.
   await degree.fill('abc');
@@ -203,9 +205,8 @@ test('star: the numeric options are typed in, checked and saved', async ({ page 
   await expect(degree).not.toHaveClass(/invalid/);
   await expect(degree).toHaveValue('45');
   await editor.getByTestId('heading-option-line').selectOption('dotted');
-  // --radius is a ratio to the automatic distance.
-  await editor.getByTestId('heading-option-radius').fill('1.5');
-  await editor.getByTestId('heading-option-radius').press('Enter');
+  // The spacing between blocks is set with --layout spacyX / spacyY / spacyXY.
+  await editor.getByTestId('heading-option-layout').selectOption('spacyXY');
   await expect(editor.getByTestId('heading-error')).toHaveCount(0);
   await expect(editor.locator('.editor-preview-content svg')).toContainText('会議の準備');
   await page.screenshot({ path: testInfo.outputPath('star-editor.png') });
@@ -213,7 +214,7 @@ test('star: the numeric options are typed in, checked and saved', async ({ page 
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const expected = ['Intro', '', fence('-t star --line dotted --degree 45 --radius 1.5', starSource), '', 'Outro'].join('\n');
+  const expected = ['Intro', '', fence('-t star --layout spacyXY --line dotted --degree 45', starSource), '', 'Outro'].join('\n');
   await expect.poll(() => fs.getFs()[path]).toBe(expected);
 });
 
@@ -443,7 +444,7 @@ test('preview the whole file as heading2diagram.py converts it, without changing
   await expect(blocks.nth(1).locator('.heading-generated-code')).toContainText('@startmindmap');
   // Warnings are numbered like the file, as heading2diagram.py prints them.
   await preview.getByTestId('heading-file-warnings-toggle').click();
-  await expect(preview.getByTestId('heading-file-warnings')).toContainText('warning: 10行目: 見出し行でも空行でもないため無視する');
+  await expect(preview.getByTestId('heading-file-warnings')).toContainText('warning: 10行目: 見出し行でも空行でもない行を無視する');
   await page.screenshot({ path: testInfo.outputPath('heading-file-preview.png') });
 
   // The output tab shows what heading2diagram.py writes.
@@ -453,7 +454,7 @@ test('preview the whole file as heading2diagram.py converts it, without changing
   await expect(output).toContainText('本文\n\n```mermaid\nishikawa-beta\n  結果\n    要因\n```\n\n```plantuml\n@startmindmap');
   await preview.getByTestId('heading-file-tab-diagrams').click();
 
-  // An error stops heading2diagram.py: no output, and the later blocks are marked.
+  // An error means no output; heading2diagram.py still converts the other blocks and reports every error.
   const code = page.locator('.split-editor-code .cm-content');
   await code.click();
   await page.keyboard.press('Control+Home');
@@ -462,8 +463,8 @@ test('preview the whole file as heading2diagram.py converts it, without changing
   await page.keyboard.press('End');
   await page.keyboard.type(' --span 0');
   await expect(blocks.nth(0).getByTestId('heading-file-error')).toContainText(
-    "3行目のブロック: ブロックオプションのエラー: argument --span: --span の値 '0' は1以上の整数でない");
-  await expect(blocks.nth(1)).toHaveClass(/not-processed/);
+    '3行目のheading2diagramブロック: ブロックオプションのエラー: unrecognized arguments: --span 0');
+  await expect(blocks.nth(1).getByTestId('heading-file-error')).toHaveCount(0);
   await expect(blocks.nth(1).locator('svg')).toContainText('要因');
   await preview.getByTestId('heading-file-tab-output').click();
   await expect(preview.getByTestId('heading-file-error')).toContainText('No output because of the error');
@@ -503,5 +504,5 @@ test('a heading-only file (heading2diagram 1.1.0 input) can be wrapped in a bloc
   await expect.poll(() => fs.getFs()[path]).toBe(wrapped);
   // The descriptive first line is now inside the block, warned about as heading2diagram.py does.
   await preview.getByTestId('heading-file-warnings-toggle').click();
-  await expect(preview.getByTestId('heading-file-warnings')).toContainText('2行目: 見出し行でも空行でもないため無視する');
+  await expect(preview.getByTestId('heading-file-warnings')).toContainText('2行目: 見出し行でも空行でもない行を無視する');
 });

@@ -22,9 +22,9 @@
 ## 角丸;備品確認
 ```
 
-## star（--layout tight）
+## star（--layout spacyXY）
 
-```heading2diagram -t star --layout tight
+```heading2diagram -t star --layout spacyXY
 # 円形;会議の準備:#ffd
 ## 議題の確定
 ## |前回議事録|実線矢印;資料作成

@@ -1,5 +1,5 @@
 /**
- * heading2diagram — TypeScript port of heading2diagram.py (v2.0.0)
+ * heading2diagram — TypeScript port of heading2diagram.py (v2.1.0)
  * https://github.com/sekita/heading2diagram
  * MIT License, Copyright (c) 2026 heading2diagram contributors
  *
@@ -23,6 +23,10 @@
 // Constants (diagram types, options, notation tables)
 // ---------------------------------------------------------------------------
 
+export const tableTypeIds: readonly string[] = [
+  'table', 'tablec', 'table1', 'table1c', 'table2', 'table2c', 'table3', 'table3c',
+];
+
 export const typeIdList = [
   'hier-mind', 'hier-mindlabel', 'hier-block', 'hier-flow', 'fishBone', 'pie', 'venn',
   'table', 'tablec', 'table1', 'table1c', 'table2', 'table2c', 'table3', 'table3c',
@@ -30,20 +34,21 @@ export const typeIdList = [
 ] as const;
 export type HeadingTypeId = (typeof typeIdList)[number];
 
-/** Types generated when a block has no `-t`. */
+/**
+ * Types generated when a block has no `-t`. When the input has labels,
+ * `hier-mind` is replaced by `hier-mindlabel`.
+ */
 export const defaultTypeIds: readonly string[] = [
-  'hier-mind', 'hier-mindlabel', 'hier-block', 'hier-flow', 'fishBone', 'pie', 'venn',
-  'table', 'struct-flow', 'quadrant', 'star',
-];
-export const tableTypeIds: readonly string[] = [
-  'table', 'tablec', 'table1', 'table1c', 'table2', 'table2c', 'table3', 'table3c',
+  'hier-mind', 'hier-block', 'hier-flow', 'fishBone', 'pie', 'venn', 'table',
+  'struct-flow', 'quadrant', 'star',
 ];
 export const plantumlTypeIds: ReadonlySet<string> = new Set(['hier-mind', 'hier-mindlabel', ...tableTypeIds]);
 
 export const directionChoices = ['TB', 'TD', 'BT', 'LR', 'RL'] as const;
 export const layoutChoices = ['tight', 'normal', 'spacyX', 'spacyY', 'spacyXY', 'spacyPadding'] as const;
 export const lineChoices = [
-  'dotted', 'solid', 'thick', 'dottedArrow', 'solidArrow', 'thickArrow',
+  'solid', 'dotted', 'thick',
+  'solidArrow', 'dottedArrow', 'thickArrow',
   'solidReverseArrow', 'dottedReverseArrow', 'thickReverseArrow',
   'solidBidirectionalArrow', 'dottedBidirectionalArrow', 'thickBidirectionalArrow',
 ] as const;
@@ -55,25 +60,24 @@ export const curveChoices = [
 
 /** Options whose value is one of a fixed list. */
 export type ChoiceHeadingOptionName = 'direction' | 'layout' | 'line' | 'arrowDirection' | 'curve';
-/** Numeric options of `star`. */
-export type NumericHeadingOptionName = 'degree' | 'span' | 'radius' | 'blockWidth';
+/** Numeric options (`star`). */
+export type NumericHeadingOptionName = 'degree';
 export type HeadingOptionName = ChoiceHeadingOptionName | NumericHeadingOptionName;
 export type HeadingOptions = Record<HeadingOptionName, string>;
 export type ExplicitHeadingOptions = Partial<HeadingOptions>;
 
 /** Every option, in the order the CLI defines them. */
 export const optionOrder: readonly HeadingOptionName[] = [
-  'direction', 'layout', 'line', 'arrowDirection', 'curve', 'degree', 'span', 'radius', 'blockWidth',
+  'direction', 'layout', 'line', 'arrowDirection', 'curve', 'degree',
 ];
-export const numericOptionNames: readonly NumericHeadingOptionName[] = ['degree', 'span', 'radius', 'blockWidth'];
+export const numericOptionNames: readonly NumericHeadingOptionName[] = ['degree'];
 export const isNumericHeadingOption = (name: string): name is NumericHeadingOptionName =>
   (numericOptionNames as readonly string[]).includes(name);
 
 /**
  * Values offered by the editor for each option. For the choice options this
- * is the full list the CLI accepts; for the numeric `star` options it is a
- * set of presets (any valid number is accepted, see `isValidHeadingOptionValue`).
- * `radius` and `blockWidth` are ratios to the automatically computed values.
+ * is the full list the CLI accepts; for `--degree` it is a set of presets
+ * (any finite number is accepted, see `isValidHeadingOptionValue`).
  */
 export const optionChoices: Record<HeadingOptionName, readonly string[]> = {
   direction: directionChoices,
@@ -82,19 +86,15 @@ export const optionChoices: Record<HeadingOptionName, readonly string[]> = {
   arrowDirection: arrowDirectionChoices,
   curve: curveChoices,
   degree: ['0', '30', '45', '90'],
-  span: ['1', '2', '4', '8'],
-  radius: ['0.8', '1.2', '1.5', '2'],
-  blockWidth: ['0.5', '0.8', '1.2', '1.5'],
 };
-/** Effective defaults. '' means "automatic" (radius, ratio 1) / ratio 1 (blockWidth). */
+/** Effective defaults. */
 export const defaultHeadingOptions: HeadingOptions = {
   direction: 'TB', layout: 'normal', line: 'solid', arrowDirection: 'default', curve: 'default',
-  degree: '0', span: '4', radius: '', blockWidth: '',
+  degree: '0',
 };
 const optionFlags: Record<HeadingOptionName, string> = {
   direction: '--direction', layout: '--layout', line: '--line',
-  arrowDirection: '--arrowDirection', curve: '--curve',
-  degree: '--degree', span: '--span', radius: '--radius', blockWidth: '--blockWidth',
+  arrowDirection: '--arrowDirection', curve: '--curve', degree: '--degree',
 };
 /** Options that affect each diagram type (in CLI order). Types not listed take none. */
 export const meaningfulOptions: Record<string, readonly HeadingOptionName[]> = {
@@ -103,7 +103,7 @@ export const meaningfulOptions: Record<string, readonly HeadingOptionName[]> = {
   'hier-block': ['direction', 'layout', 'line', 'arrowDirection'],
   'hier-flow': ['direction', 'layout', 'line', 'arrowDirection', 'curve'],
   'struct-flow': ['layout', 'line'],
-  star: ['layout', 'line', 'arrowDirection', 'degree', 'span', 'radius', 'blockWidth'],
+  star: ['layout', 'line', 'arrowDirection', 'degree'],
   genogram: ['layout'],
 };
 
@@ -117,103 +117,63 @@ const lineNameMap = new Map<string, string>([
   ...lineChoices.map((lineStyle): [string, string] => [lineStyle, lineStyle]),
 ]);
 
-/** (Japanese name, English name, Mermaid notation before / after the text). */
-const shapeTable: ReadonlyArray<readonly [string, string, string, string]> = [
-  ['四角', 'rect', '["', '"]'],
-  ['角丸', 'rounded', '("', '")'],
-  ['スタ', 'stadium', '(["', '"])'],
-  ['サブ', 'fr-rect', '[["', '"]]'],
-  ['円柱', 'cyl', '[("', '")]'],
-  ['円形', 'circle', '(("', '"))'],
-  ['非対', 'odd', '>"', '"]'],
-  ['ひし', 'diam', '{"', '"}'],
-  ['六角', 'hex', '{{"', '"}}'],
-  ['四右', 'lean-r', '[/"', '"/]'],
-  ['四左', 'lean-l', '[\\"', '"\\]'],
-  ['台形', 'trap-b', '[/"', '"\\]'],
-  ['逆台', 'trap-t', '[\\"', '"/]'],
-  ['重円', 'dbl-circ', '((("', '")))'],
-  ['無枠', 'borderless', '["', '"]'],
-];
-const shapeNameMap = new Map<string, string>();
-const shapeFormat = new Map<string, readonly [string, string]>();
-for (const [jaName, enName, pre, post] of shapeTable) {
-  shapeNameMap.set(jaName, enName);
-  shapeNameMap.set(enName, enName);
-  shapeFormat.set(enName, [pre, post]);
-}
+const shapeNameMap = new Map<string, string>([
+  ['四角', 'rect'], ['角丸', 'rounded'], ['スタ', 'stadium'], ['サブ', 'fr-rect'], ['円柱', 'cyl'],
+  ['円形', 'circle'], ['非対', 'odd'], ['ひし', 'diam'], ['六角', 'hex'], ['四右', 'lean-r'],
+  ['四左', 'lean-l'], ['台形', 'trap-b'], ['逆台', 'trap-t'], ['重円', 'dbl-circ'], ['無枠', 'borderless'],
+]);
+for (const shape of [...shapeNameMap.values()]) shapeNameMap.set(shape, shape);
 
-const flowSymbols: Record<string, string> = {
+/** Mermaid notation placed before / after the text, per shape. */
+const shapeBrackets: Record<string, readonly [string, string]> = {
+  rect: ['["', '"]'],
+  rounded: ['("', '")'],
+  stadium: ['(["', '"])'],
+  'fr-rect': ['[["', '"]]'],
+  cyl: ['[("', '")]'],
+  circle: ['(("', '"))'],
+  odd: ['>"', '"]'],
+  diam: ['{"', '"}'],
+  hex: ['{{"', '"}}'],
+  'lean-r': ['[/"', '"/]'],
+  'lean-l': ['[\\"', '"\\]'],
+  'trap-b': ['[/"', '"\\]'],
+  'trap-t': ['[\\"', '"/]'],
+  'dbl-circ': ['((("', '")))'],
+  borderless: ['["', '"]'],
+};
+
+const flowOps: Record<string, string> = {
   solid: '---', dotted: '-.-', thick: '===',
   solidArrow: '-->', dottedArrow: '-.->', thickArrow: '==>',
 };
-const blockSymbols: Record<string, string> = {
+
+const blockOps: Record<string, string> = {
   solid: '---', dotted: '-.-', thick: '===',
   solidArrow: '--->', dottedArrow: '-.->', thickArrow: '===>',
   solidReverseArrow: '<---', dottedReverseArrow: '<-.-', thickReverseArrow: '<===',
   solidBidirectionalArrow: '<--->', dottedBidirectionalArrow: '<-.->',
   thickBidirectionalArrow: '<===>',
 };
-const blockReversedSymbols: Record<string, string> = {
-  ...blockSymbols,
-  solidArrow: '<---', dottedArrow: '<-.-', thickArrow: '<===',
-  solidReverseArrow: '--->', dottedReverseArrow: '-.->', thickReverseArrow: '===>',
-};
-const reverseOrBidirectional: Record<string, string> = {
-  solidReverseArrow: 'solid', solidBidirectionalArrow: 'solid',
-  dottedReverseArrow: 'dotted', dottedBidirectionalArrow: 'dotted',
-  thickReverseArrow: 'thick', thickBidirectionalArrow: 'thick',
-};
-const arrowStrip: Record<string, string> = {
-  ...reverseOrBidirectional,
-  solidArrow: 'solid', dottedArrow: 'dotted', thickArrow: 'thick',
-};
-const flowReverseDirection: Record<string, string> = { TB: 'BT', TD: 'BT', BT: 'TB', LR: 'RL', RL: 'LR' };
 
-const blockSpacyFrontmatter = ['---', 'config:', '  block:', '    padding: 30', '---'];
-
-// star (10.9.1)
-const wideCharWidth = 16;
-const narrowCharWidth = 9;
-const blockPaddingX = 30;
-const blockHeight = 40;
-const labelPaddingX = 8;
-const labelHeight = 24;
-const angleWeight = 2.0;
-const sizePenalty = 0.5;
-const searchRange = 1.5;
-/** [minLineLength, labelMargin, minBlockGap, cellGap] per --layout (`tight` has its own placement). */
-const starLayoutValues: Record<string, readonly [number, number, number, number]> = {
-  normal: [30, 16, 16, 8],
-  spacyX: [60, 32, 32, 8],
-  spacyY: [60, 32, 32, 8],
-  spacyXY: [60, 32, 32, 8],
-  spacyPadding: [30, 16, 16, 30],
+const arrowFlip: Record<string, string> = {
+  solidArrow: 'solidReverseArrow', dottedArrow: 'dottedReverseArrow', thickArrow: 'thickReverseArrow',
+  solidReverseArrow: 'solidArrow', dottedReverseArrow: 'dottedArrow', thickReverseArrow: 'thickArrow',
 };
-const tightScaleX = 1.2;
-const tightScaleY = 1.7;
-const tightMaxScale = 1000;
 
-// genogram (10.11)
-const genderMap = new Map<string, string>([['m', 'm'], ['ｍ', 'm'], ['f', 'f'], ['ｆ', 'f'], ['q', 'q'], ['ｑ', 'q']]);
-const genderShape: Record<string, string> = { m: 'rect', f: 'trap-b', q: 'circle' };
-const genderSelfShape: Record<string, string> = { m: 'fr-rect', f: 'hex', q: 'dbl-circ' };
-const genogramSeparatorRe = /[&＆](結婚|離婚)/g;
+// star (10.9)
+const gridScaleX = 1.2;
+const gridScaleY = 1.7;
+const gridMaxScale = 1000;
 
 const fullWidthSpace = '　';
 
-// Python's `str.isspace` set: `\s`/`\S` in the reference program's regular
-// expressions use it, and it differs slightly from JavaScript's `\s`.
+const blockFrontmatter = ['---', 'config:', '  block:', '    padding: 30', '---'];
+
+// Python's `str.isspace` set: `str.strip()` and `\S` in the reference
+// program use it, and it differs slightly from JavaScript's `\s`.
 const pyWhitespace = '\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const pyWhitespaceRe = new RegExp(`[${pyWhitespace}]`);
-
-const headingRe = /^(#+)(?:[ \t]+([\s\S]*))?$/;
-const headingTypoRe = new RegExp(`^#+[^${pyWhitespace}]`);
-const colorRe = /^([\s\S]*):(#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3}))$/;
-const colorTypoRe = new RegExp(`:#[^${pyWhitespace}]*$`);
-const modifierRe = /^([^ \t;]*);/;
-const numberRe = /^[0-9]+(\.[0-9]+)?$/;
-const openFenceRe = /^(`{3,}|~{3,})([\s\S]*)$/;
 
 // ---------------------------------------------------------------------------
 // Small helpers mirroring Python semantics
@@ -245,87 +205,6 @@ function pyStrip(text: string): string {
   return text.slice(start, end);
 }
 
-/** Python's `%` for floats (the result takes the sign of the divisor). */
-function pyMod(value: number, divisor: number): number {
-  let mod = value % divisor;
-  if (mod) {
-    if ((divisor < 0) !== (mod < 0)) mod += divisor;
-  } else {
-    mod = divisor < 0 ? -0 : 0;
-  }
-  return mod;
-}
-
-/** Splits `a` into high and low halves (Dekker) for exact products. */
-function splitDouble(a: number): [number, number] {
-  const c = 134217729 * a; // 2^27 + 1
-  const high = c - (c - a);
-  return [high, a - high];
-}
-
-/** Exact product `a * b` as an unevaluated sum [product, error]. */
-function twoProduct(a: number, b: number): [number, number] {
-  const product = a * b;
-  const [aHigh, aLow] = splitDouble(a);
-  const [bHigh, bLow] = splitDouble(b);
-  const error = ((aHigh * bHigh - product) + aHigh * bLow + aLow * bHigh) + aLow * bLow;
-  return [product, error];
-}
-
-/**
- * `math.hypot(x, y)`. CPython computes it (almost always) correctly rounded;
- * `Math.hypot` may be 1 ulp off, so the sum of squares is kept exact and one
- * corrected Newton step is applied, as CPython does.
- */
-function pyHypot(x: number, y: number): number {
-  x = Math.abs(x);
-  y = Math.abs(y);
-  if (x === 0) return y;
-  if (y === 0) return x;
-  const [xx, xxError] = twoProduct(x, x);
-  const [yy, yyError] = twoProduct(y, y);
-  const sum = xx + yy;
-  const virtual = sum - xx;
-  const sumError = (xx - (sum - virtual)) + (yy - virtual);
-  const low = sumError + xxError + yyError;
-  let root = Math.sqrt(sum + low);
-  const [square, squareError] = twoProduct(root, root);
-  const residual = ((sum - square) - squareError) + low;
-  root += residual / (2 * root);
-  return root;
-}
-
-/** `sum()` of floats (Python 3.12+ uses Neumaier's compensated summation). */
-function pySum(values: number[]): number {
-  let total = 0;
-  let compensation = 0;
-  for (const value of values) {
-    const next = total + value;
-    if (Math.abs(total) >= Math.abs(value)) compensation += (total - next) + value;
-    else compensation += (value - next) + total;
-    total = next;
-  }
-  return total + compensation;
-}
-
-const degToRad = Math.PI / 180;
-const radToDeg = 180 / Math.PI;
-
-/** Python `format(value, 'g')`. */
-function formatG(value: number): string {
-  if (value === 0) return Object.is(value, -0) ? '-0' : '0';
-  if (!Number.isFinite(value)) return Number.isNaN(value) ? 'nan' : (value > 0 ? 'inf' : '-inf');
-  const exponential = value.toExponential(5);
-  const exponent = Number(exponential.slice(exponential.indexOf('e') + 1));
-  const trimZeros = (text: string): string => (text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text);
-  if (exponent < -4 || exponent >= 6) {
-    const mantissa = trimZeros(exponential.slice(0, exponential.indexOf('e')));
-    const sign = exponent < 0 ? '-' : '+';
-    return `${mantissa}e${sign}${String(Math.abs(exponent)).padStart(2, '0')}`;
-  }
-  return trimZeros(value.toFixed(5 - exponent));
-}
-
 /** Replaces Unicode decimal digits (e.g. full-width `３`) with ASCII ones, as Python's int()/float() accept them. */
 function asciiDigits(text: string): string {
   let result = '';
@@ -343,21 +222,43 @@ function asciiDigits(text: string): string {
 }
 
 const pyFloatRe = /^[+-]?(?:(?:[0-9](?:_?[0-9])*)?\.[0-9](?:_?[0-9])*|[0-9](?:_?[0-9])*\.?)(?:[eE][+-]?[0-9](?:_?[0-9])*)?$/;
-const pyIntRe = /^[+-]?[0-9](?:_?[0-9])*$/;
+const pyFloatSpecialRe = /^([+-]?)(inf|infinity|nan)$/i;
+
+/** `float(text)`, or null when Python would raise ValueError (inf / nan are returned as such). */
+function pyFloat(text: string): number | null {
+  const stripped = asciiDigits(pyStrip(text));
+  const special = pyFloatSpecialRe.exec(stripped);
+  if (special) {
+    if (special[2].toLowerCase() === 'nan') return NaN;
+    return special[1] === '-' ? -Infinity : Infinity;
+  }
+  if (!pyFloatRe.test(stripped)) return null;
+  return Number(stripped.replace(/_/g, ''));
+}
 
 /** float(text) when it is finite, otherwise null (inf / nan / invalid). */
 export function parseFiniteFloat(text: string): number | null {
-  const stripped = asciiDigits(pyStrip(text));
-  if (!pyFloatRe.test(stripped)) return null;
-  const value = Number(stripped.replace(/_/g, ''));
-  return Number.isFinite(value) ? value : null;
+  const value = pyFloat(text);
+  return value !== null && Number.isFinite(value) ? value : null;
 }
 
-/** int(text), or null when Python would raise ValueError. */
-function parsePyInt(text: string): number | null {
-  const stripped = asciiDigits(pyStrip(text));
-  if (!pyIntRe.test(stripped)) return null;
-  return Number(stripped.replace(/_/g, ''));
+/** `repr(text)` of a Python str. */
+function pyRepr(text: string): string {
+  const quote = text.includes("'") && !text.includes('"') ? '"' : "'";
+  let result = quote;
+  for (const ch of text) {
+    const code = ch.codePointAt(0)!;
+    if (ch === '\\' || ch === quote) result += '\\' + ch;
+    else if (ch === '\t') result += '\\t';
+    else if (ch === '\n') result += '\\n';
+    else if (ch === '\r') result += '\\r';
+    else if (ch !== ' ' && /[\p{C}\p{Z}]/u.test(ch)) {
+      if (code < 0x100) result += '\\x' + code.toString(16).padStart(2, '0');
+      else if (code < 0x10000) result += '\\u' + code.toString(16).padStart(4, '0');
+      else result += '\\U' + code.toString(16).padStart(8, '0');
+    } else result += ch;
+  }
+  return result + quote;
 }
 
 /** East Asian Width "W"/"F" (`unicodedata.east_asian_width`, Unicode 15.1 as in Python 3.13). */
@@ -406,13 +307,6 @@ function displayWidth(text: string): number {
   return width;
 }
 
-/** `estimatedTextWidth` for star (10.9.3). */
-function estimatedTextWidth(text: string): number {
-  let width = 0;
-  for (const ch of text) width += isWide(ch.codePointAt(0)!) ? wideCharWidth : narrowCharWidth;
-  return width;
-}
-
 function roundHalfAway(value: number): number {
   if (value === 0) return 0;
   const sign = value > 0 ? 1 : -1;
@@ -420,65 +314,44 @@ function roundHalfAway(value: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// Exceptions / warnings
+// Exceptions / reporting
 // ---------------------------------------------------------------------------
 
-/** Ends the conversion with exit status 1. */
-class FatalError extends Error {}
 /** Error in the block options. */
 class BlockOptionError extends Error {}
 /** Input condition violation of a diagram type. */
 class ConditionError extends Error {}
-
-/** Collects warnings (the same warning is reported only once) and the stderr log. */
-export class Reporter {
-  private seenMessages = new Set<string>();
-  readonly warnings: string[] = [];
-  /** Combined stream, formatted exactly like the CLI's stderr. */
-  readonly log: string[] = [];
-
-  warn(message: string): void {
-    if (this.seenMessages.has(message)) return;
-    this.seenMessages.add(message);
-    this.warnings.push(message);
-    this.log.push('warning: ' + message);
+/** Error of a whole block (the conversion ends with exit status 1); one message per line. */
+class BlockError extends Error {
+  constructor(message: string, readonly warnings: readonly string[] = []) {
+    super(message);
   }
 }
 
-// ---------------------------------------------------------------------------
-// Data structures
-// ---------------------------------------------------------------------------
+/** Processing state of one heading2diagram block (`BlockContext`). */
+class BlockContext {
+  private seenWarnings = new Set<string>();
+  /** Warning messages of this block, without the `warning: ` prefix. */
+  readonly warnings: string[] = [];
 
-interface Heading {
-  lineNo: number;
-  level: number;
-  label: string | null;
-  lineStyle: string | null;
-  shape: string | null;
-  text: string;
-  color: string | null;
-}
+  constructor(
+    readonly startLine: number,
+    readonly explicit: boolean,
+    private readonly log: string[],
+  ) {}
 
-interface TreeNode {
-  lineNo: number;
-  label: string | null;
-  lineStyle: string | null;
-  shape: string | null;
-  text: string;
-  color: string | null;
-  level: number;
-  children: TreeNode[];
-  parent: TreeNode | null;
-  nodeId: string;
-}
+  /** Reports a warning; the same warning is reported only once per block. */
+  warn(message: string): void {
+    const text = 'warning: ' + message;
+    if (this.seenWarnings.has(text)) return;
+    this.seenWarnings.add(text);
+    this.warnings.push(message);
+    this.log.push(text);
+  }
 
-/** A heading2diagram block of the document. */
-interface Block {
-  startLineNo: number;
-  optionString: string;
-  /** [line number, line] */
-  bodyLines: Array<[number, string]>;
-  closed: boolean;
+  blockPrefix(): string {
+    return `${this.startLine}行目のheading2diagramブロック`;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -567,31 +440,16 @@ export interface BlockOptions {
   arrowDirection: string;
   curve: string;
   degree: number;
-  span: number;
-  radius: number | null;
-  blockWidth: number | null;
 }
 
 class ArgumentTypeError extends Error {}
 
-function degreeValue(value: string): number {
-  const number = parseFiniteFloat(value);
-  if (number === null) throw new ArgumentTypeError(`--degree の値 '${value}' は数値でない`);
+/** `finiteFloat` (the `type` of `--degree`). */
+function finiteFloat(value: string): number {
+  const number = pyFloat(value);
+  if (number === null) throw new ArgumentTypeError(`数値でない値: ${pyRepr(value)}`);
+  if (!Number.isFinite(number)) throw new ArgumentTypeError(`有限の数値でない値: ${pyRepr(value)}`);
   return number;
-}
-
-function spanValue(value: string): number {
-  const number = parsePyInt(value);
-  if (number === null || number < 1) throw new ArgumentTypeError(`--span の値 '${value}' は1以上の整数でない`);
-  return number;
-}
-
-function makePositiveRatio(optionName: string): (value: string) => number {
-  return (value: string): number => {
-    const number = parseFiniteFloat(value);
-    if (number === null || number <= 0) throw new ArgumentTypeError(`${optionName} の値 '${value}' は正の数でない`);
-    return number;
-  };
 }
 
 interface ParserAction {
@@ -599,20 +457,18 @@ interface ParserAction {
   optionStrings: string[];
   /** '+' for `-t` (action='extend'), null for a single value. */
   nargs: '+' | null;
+  choices?: readonly string[];
   type?: (value: string) => number;
 }
 
 const parserActions: ParserAction[] = [
-  { dest: 'types', optionStrings: ['-t', '--type'], nargs: '+' },
-  { dest: 'direction', optionStrings: ['--direction'], nargs: null },
-  { dest: 'layout', optionStrings: ['--layout'], nargs: null },
-  { dest: 'line', optionStrings: ['--line'], nargs: null },
-  { dest: 'arrowDirection', optionStrings: ['--arrowDirection'], nargs: null },
-  { dest: 'curve', optionStrings: ['--curve'], nargs: null },
-  { dest: 'degree', optionStrings: ['--degree'], nargs: null, type: degreeValue },
-  { dest: 'span', optionStrings: ['--span'], nargs: null, type: spanValue },
-  { dest: 'radius', optionStrings: ['--radius'], nargs: null, type: makePositiveRatio('--radius') },
-  { dest: 'blockWidth', optionStrings: ['--blockWidth'], nargs: null, type: makePositiveRatio('--blockWidth') },
+  { dest: 'types', optionStrings: ['-t', '--type'], nargs: '+', choices: typeIdList },
+  { dest: 'direction', optionStrings: ['--direction'], nargs: null, choices: directionChoices },
+  { dest: 'layout', optionStrings: ['--layout'], nargs: null, choices: layoutChoices },
+  { dest: 'line', optionStrings: ['--line'], nargs: null, choices: lineChoices },
+  { dest: 'arrowDirection', optionStrings: ['--arrowDirection'], nargs: null, choices: arrowDirectionChoices },
+  { dest: 'curve', optionStrings: ['--curve'], nargs: null, choices: curveChoices },
+  { dest: 'degree', optionStrings: ['--degree'], nargs: null, type: finiteFloat },
 ];
 const optionStringActions = new Map<string, ParserAction>();
 for (const action of parserActions) for (const optionString of action.optionStrings) optionStringActions.set(optionString, action);
@@ -669,11 +525,11 @@ function parseOptional(argString: string): OptionTuple[] | null {
   return [[null, argString, null, null]];
 }
 
-/** `makeBlockOptionParser().parse_args(tokens)` (RaisingArgumentParser). */
+/** `createBlockParser().parse_args(tokens)` (BlockArgumentParser). */
 function parseArguments(tokens: string[]): BlockOptions {
   const namespace: BlockOptions = {
     types: null, direction: 'TB', layout: 'normal', line: 'solid', arrowDirection: 'default',
-    curve: 'default', degree: 0.0, span: 4, radius: null, blockWidth: null,
+    curve: 'default', degree: 0.0,
   };
   try {
     const optionIndices = new Map<number, OptionTuple[]>();
@@ -702,11 +558,19 @@ function parseArguments(tokens: string[]): BlockOptions {
           throw exc;
         }
       };
+      const values = args.map(convert);
+      if (action.choices) {
+        for (const value of values) {
+          if (!action.choices.includes(value as string)) {
+            const choices = action.choices.map(choice => pyRepr(choice)).join(', ');
+            throw new ArgumentError(action, `invalid choice: ${pyRepr(value as string)} (choose from ${choices})`);
+          }
+        }
+      }
       if (action.nargs === '+') {
-        const values = args.map(convert) as string[];
-        namespace.types = [...(namespace.types ?? []), ...values];
+        namespace.types = [...(namespace.types ?? []), ...(values as string[])];
       } else {
-        (namespace as unknown as Record<string, unknown>)[action.dest] = convert(args[0]);
+        (namespace as unknown as Record<string, unknown>)[action.dest] = values[0];
       }
     };
 
@@ -767,205 +631,168 @@ function parseBlockOptions(optionString: string): BlockOptions {
   try {
     tokens = shlexSplit(optionString);
   } catch (exc) {
-    if (exc instanceof BlockOptionError) throw new BlockOptionError(`引用符の対応が誤っている（${exc.message}）`);
+    if (exc instanceof BlockOptionError) throw new BlockOptionError(`引用符の対応の誤り（${exc.message}）`);
     throw exc;
   }
   const options = parseArguments(tokens);
-  const choiceChecks: Array<[string, string, readonly string[]]> = [
-    ['--direction', options.direction, directionChoices],
-    ['--layout', options.layout, layoutChoices],
-    ['--line', options.line, lineChoices],
-    ['--arrowDirection', options.arrowDirection, arrowDirectionChoices],
-    ['--curve', options.curve, curveChoices],
-  ];
-  for (const [optionName, value, choices] of choiceChecks) {
-    if (!choices.includes(value)) {
-      throw new BlockOptionError(`${optionName} の値 '${value}' は選択肢外である（選択肢: ${choices.join(', ')}）`);
-    }
-  }
-  if (options.types !== null) {
+  if (options.types !== null && options.types.length) {
     const uniqueTypes: string[] = [];
-    for (const typeId of options.types) {
-      if (!(typeIdList as readonly string[]).includes(typeId)) {
-        throw new BlockOptionError(`未知の図種ID '${typeId}' が指定された`);
-      }
-      if (!uniqueTypes.includes(typeId)) uniqueTypes.push(typeId);
-    }
+    for (const typeId of options.types) if (!uniqueTypes.includes(typeId)) uniqueTypes.push(typeId);
     options.types = uniqueTypes;
   }
   return options;
 }
 
+
 // ---------------------------------------------------------------------------
-// Markdown code fences (4.0)
+// Shared output helpers
 // ---------------------------------------------------------------------------
 
-function splitLines(text: string): string[] {
-  if (text === '') return [];
-  const lines = text.split('\n');
-  if (text.endsWith('\n')) lines.pop();
+const quoteText = (text: string): string => text.split('"').join('#quot;');
+
+const spaceToken = (count: number): string => (count === 1 ? 'space' : `space:${count}`);
+
+/** One block row from its cells (node definition, or null for an empty cell). */
+function renderRow(cells: Array<string | null | undefined>): string {
+  const parts: string[] = [];
+  let run = 0;
+  for (const cell of cells) {
+    if (cell === null || cell === undefined) {
+      run += 1;
+    } else {
+      if (run) {
+        parts.push(spaceToken(run));
+        run = 0;
+      }
+      parts.push(cell);
+    }
+  }
+  if (run) parts.push(spaceToken(run));
+  return parts.join(' ');
+}
+
+const cellKey = (row: number, col: number): string => `${row},${col}`;
+
+/** Grid rows from a map of `row,col` (1-based) -> node definition. */
+function renderGrid(cellMap: Map<string, string>, rowCount: number, colCount: number): string[] {
+  const lines: string[] = [];
+  for (let row = 1; row <= rowCount; row++) {
+    const cells: Array<string | undefined> = [];
+    for (let col = 1; col <= colCount; col++) cells.push(cellMap.get(cellKey(row, col)));
+    lines.push(renderRow(cells));
+  }
   return lines;
 }
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function shapeDef(nodeId: string, text: string, shape: string | null): string {
+  const [prefix, suffix] = shapeBrackets[shape || 'rect'];
+  return `${nodeId}${prefix}${quoteText(text)}${suffix}`;
+}
 
-/** Splits the lines into lines copied unchanged (string) and blocks. */
-function scanDocument(lines: string[], reporter: Reporter): Array<string | Block> {
-  const items: Array<string | Block> = [];
-  let index = 0;
-  const lineCount = lines.length;
-  while (index < lineCount) {
-    const line = lines[index];
-    const match = openFenceRe.exec(line);
-    if (!match) {
-      items.push(line);
-      index += 1;
-      continue;
-    }
-    const [, fence, info] = match;
-    if (fence[0] === '`' && info.includes('`')) {
-      items.push(line);
-      index += 1;
-      continue;
-    }
-    const closeRe = new RegExp('^' + escapeRegExp(fence[0]) + '{' + fence.length + ',}[ \\t]*$');
-    let endIndex = index + 1;
-    while (endIndex < lineCount && !closeRe.test(lines[endIndex])) endIndex += 1;
-    const closed = endIndex < lineCount;
-    if (!closed) {
-      reporter.warn(`${index + 1}行目: コードブロックの終了フェンス行が無いため、ファイル末尾までを本文とする`);
-    }
-    const infoStripped = stripBlank(info);
-    const isTarget = infoStripped === 'heading2diagram' || /^heading2diagram[ \t]/.test(infoStripped);
-    if (isTarget) {
-      const bodyLines: Array<[number, string]> = [];
-      for (let k = index + 1; k < endIndex; k++) bodyLines.push([k + 1, lines[k]]);
-      items.push({
-        startLineNo: index + 1,
-        optionString: infoStripped.slice('heading2diagram'.length),
-        bodyLines,
-        closed,
-      });
-    } else {
-      const stop = closed ? endIndex + 1 : endIndex;
-      items.push(...lines.slice(index, stop));
-    }
-    index = closed ? endIndex + 1 : lineCount;
-  }
-  return items;
+function baseLineStyle(style: string): string {
+  for (const base of ['solid', 'dotted', 'thick']) if (style.startsWith(base)) return base;
+  return style;
+}
+
+const isArrowStyle = (style: string): boolean => style.includes('Arrow');
+
+const isReverseOrBidirectional = (style: string): boolean =>
+  style.includes('Reverse') || style.includes('Bidirectional');
+
+function flowEdge(left: string, right: string, style: string, label: string | null): string {
+  const op = flowOps[style];
+  if (label !== null) return `${left} ${op} |"${quoteText(label)}"|${right}`;
+  return `${left} ${op} ${right}`;
+}
+
+function blockEdge(left: string, right: string, style: string, label: string | null, reverseArrow = false): string {
+  if (reverseArrow) style = arrowFlip[style] ?? style;
+  const op = blockOps[style];
+  if (label !== null) return `${left} -- "${quoteText(label)}" ${op} ${right}`;
+  return `${left} ${op} ${right}`;
 }
 
 // ---------------------------------------------------------------------------
-// Heading lines (4.1)
+// Tree
 // ---------------------------------------------------------------------------
 
-function parseContent(content: string, lineNo: number, reporter: Reporter): Omit<Heading, 'lineNo' | 'level'> {
-  let label: string | null = null;
-  let rest = content;
-  if (rest.startsWith('|')) {
-    const closeIndex = rest.indexOf('|', 1);
-    if (closeIndex < 0) {
-      reporter.warn(`${lineNo}行目: ラベルを閉じる「|」が無いため、先頭の「|」を含めてテキストとして扱う`);
-    } else {
-      const labelText = stripBlank(rest.slice(1, closeIndex));
-      rest = rest.slice(closeIndex + 1);
-      if (labelText === '') {
-        reporter.warn(`${lineNo}行目: ラベルが空（||）のため、ラベル無しとして扱う`);
-      } else {
-        label = labelText;
-      }
-    }
-  }
-  rest = stripBlank(rest);
-  let color: string | null = null;
-  const colorMatch = colorRe.exec(rest);
-  if (colorMatch) {
-    rest = colorMatch[1];
-    color = colorMatch[2];
-  } else if (colorTypoRe.test(rest)) {
-    reporter.warn(`${lineNo}行目: 「:#」の後が16進3桁・6桁の色ではない（色の書き間違いの可能性）。テキストの一部として扱う`);
-  }
-  rest = stripLeft(rest);
-  let lineStyle: string | null = null;
-  let shape: string | null = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const modifierMatch = modifierRe.exec(rest);
-    if (!modifierMatch) break;
-    const name = modifierMatch[1];
-    if (lineNameMap.has(name)) {
-      if (lineStyle !== null) {
-        reporter.warn(`${lineNo}行目: 線種名が2回続いているため、2つ目の「${name};」をテキストの一部として扱う`);
-        break;
-      }
-      lineStyle = lineNameMap.get(name)!;
-    } else if (shapeNameMap.has(name)) {
-      if (shape !== null) {
-        reporter.warn(`${lineNo}行目: 形状名が2回続いているため、2つ目の「${name};」をテキストの一部として扱う`);
-        break;
-      }
-      shape = shapeNameMap.get(name)!;
-    } else {
-      reporter.warn(`${lineNo}行目: 「${name};」は既知の線種名・形状名ではない（書き間違いの可能性）。テキストの一部として扱う`);
-      break;
-    }
-    rest = stripLeft(rest.slice(modifierMatch[0].length));
-  }
-  const text = stripBlank(rest);
-  return { label, lineStyle, shape, text, color };
+/** A parsed heading line (`Entry`). */
+interface Entry {
+  lineNo: number;
+  level: number;
+  label: string | null;
+  lineStyle: string | null;
+  shape: string | null;
+  text: string;
+  color: string | null;
 }
 
-function parseHeadings(block: Block, reporter: Reporter, warnEmpty: boolean): Heading[] {
-  const headings: Heading[] = [];
-  for (const [lineNo, line] of block.bodyLines) {
-    if (stripBlank(line) === '') continue;
-    const match = headingRe.exec(line);
-    if (match) {
-      const level = match[1].length;
-      const content = match[2] ?? '';
-      const heading: Heading = { lineNo, level, ...parseContent(content, lineNo, reporter) };
-      if (heading.text === '' && warnEmpty) {
-        reporter.warn(`${lineNo}行目: テキストが空の見出し行である（table系以外の図種では無視し、table系では空セルとして扱う）`);
-      }
-      headings.push(heading);
-    } else if (headingTypoRe.test(line)) {
-      reporter.warn(`${lineNo}行目: 「#」の直後に空白が無い（見出し行の書き間違いの可能性）。この行を無視する`);
-    } else {
-      reporter.warn(`${lineNo}行目: 見出し行でも空行でもないため無視する`);
-    }
-  }
-  return headings;
+/** A node of the tree (`Node`). */
+interface TreeNode {
+  lineNo: number;
+  label: string | null;
+  lineStyle: string | null;
+  shape: string | null;
+  text: string;
+  color: string | null;
+  level: number;
+  children: TreeNode[];
+  nodeId: string;
 }
 
-// ---------------------------------------------------------------------------
-// Tree (4.2)
-// ---------------------------------------------------------------------------
+function iterDfs(roots: TreeNode[]): TreeNode[] {
+  const result: TreeNode[] = [];
+  const stack = [...roots].reverse();
+  while (stack.length) {
+    const node = stack.pop()!;
+    result.push(node);
+    for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+  }
+  return result;
+}
 
-function buildForest(headings: Heading[], includeEmpty: boolean, reporter: Reporter): TreeNode[] {
+function iterBfsEdges(roots: TreeNode[]): Array<[TreeNode, TreeNode]> {
+  const edges: Array<[TreeNode, TreeNode]> = [];
+  const queue = [...roots];
+  for (let index = 0; index < queue.length; index++) {
+    const parent = queue[index];
+    for (const child of parent.children) {
+      edges.push([parent, child]);
+      queue.push(child);
+    }
+  }
+  return edges;
+}
+
+function buildTree(entries: Entry[], includeEmpty: boolean, ctx: BlockContext): TreeNode[] {
   const roots: TreeNode[] = [];
   const stack: TreeNode[] = [];
-  let previousLevel = 0;
-  for (const heading of headings) {
-    if (heading.text === '' && !includeEmpty) continue;
-    let level = heading.level;
-    if (level > previousLevel + 1) {
-      reporter.warn(`${heading.lineNo}行目: 見出しのレベルが飛んでいるため、直前の見出し行の節の子（先頭行ならルート）として扱う`);
-      level = previousLevel + 1;
+  let prevLevel = 0;
+  for (const entry of entries) {
+    if (!includeEmpty && entry.text === '') continue;
+    let level = entry.level;
+    if (level > prevLevel + 1) {
+      const newLevel = prevLevel + 1;
+      if (prevLevel === 0) {
+        ctx.warn(`${entry.lineNo}行目: ブロック先頭の見出し行のレベルが${level}である`
+          + '（レベル飛び）。ルート（レベル1）として扱う');
+      } else {
+        ctx.warn(`${entry.lineNo}行目: レベル飛び（レベル${prevLevel}の次にレベル${level}）。`
+          + `直前の見出し行の子（レベル${newLevel}）として扱う`);
+      }
+      level = newLevel;
     }
     const node: TreeNode = {
-      lineNo: heading.lineNo, label: heading.label, lineStyle: heading.lineStyle, shape: heading.shape,
-      text: heading.text, color: heading.color, level, children: [], parent: null, nodeId: '',
+      lineNo: entry.lineNo, label: entry.label, lineStyle: entry.lineStyle, shape: entry.shape,
+      text: entry.text, color: entry.color, level, children: [], nodeId: '',
     };
+    if (level === 1) roots.push(node);
+    else stack[level - 2].children.push(node);
     stack.length = level - 1;
-    if (level === 1) {
-      roots.push(node);
-    } else {
-      const parent = stack[level - 2];
-      parent.children.push(node);
-      node.parent = parent;
-    }
     stack.push(node);
-    previousLevel = level;
+    prevLevel = level;
   }
+  assignNodeIds(roots);
   return roots;
 }
 
@@ -977,61 +804,133 @@ function assignNodeIds(roots: TreeNode[]): void {
   roots.forEach((root, index) => assign(root, `N${index + 1}`));
 }
 
-function iterDepthFirst(roots: TreeNode[]): TreeNode[] {
-  const result: TreeNode[] = [];
-  for (const root of roots) {
-    const stack = [root];
-    while (stack.length) {
-      const node = stack.pop()!;
-      result.push(node);
-      for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
-    }
-  }
-  return result;
-}
-
-function iterBreadthFirst(roots: TreeNode[]): TreeNode[] {
-  const queue = [...roots];
-  for (let position = 0; position < queue.length; position++) queue.push(...queue[position].children);
-  return queue;
-}
-
 const maxLevel = (roots: TreeNode[]): number =>
-  iterDepthFirst(roots).reduce((max, node) => Math.max(max, node.level), 0);
+  iterDfs(roots).reduce((max, node) => Math.max(max, node.level), 0);
 
-function requireSingleRoot(roots: TreeNode[]): TreeNode {
-  if (roots.length !== 1) throw new ConditionError(`ルートがちょうど1個でない（ルートが${roots.length}個ある）`);
-  return roots[0];
+// ---------------------------------------------------------------------------
+// Heading lines (4.1)
+// ---------------------------------------------------------------------------
+
+const colorPattern = /:#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$/;
+const colorTypoPattern = new RegExp(`:#[^${pyWhitespace}]*$`);
+const namePattern = /^([^ \t;]*);/;
+
+type RawHeading = [lineNo: number, level: number, content: string];
+
+/** Classifies the body lines into heading lines (lineNo, level, content). */
+function scanHeadingLines(bodyLines: Array<[number, string]>, ctx: BlockContext): RawHeading[] {
+  const raws: RawHeading[] = [];
+  for (const [lineNo, text] of bodyLines) {
+    if (pyStrip(text) === '') continue;
+    const match = /^#+/.exec(text);
+    if (match) {
+      const level = match[0].length;
+      const rest = text.slice(match[0].length);
+      if (rest === '') {
+        raws.push([lineNo, level, '']);
+        continue;
+      }
+      if (rest[0] === ' ' || rest[0] === '\t') {
+        raws.push([lineNo, level, stripBlank(rest)]);
+        continue;
+      }
+      ctx.warn(`${lineNo}行目: 「#」の直後に空白が無い（見出し行の書き間違いの可能性）。この行を無視する`);
+      continue;
+    }
+    ctx.warn(`${lineNo}行目: 見出し行でも空行でもない行を無視する`);
+  }
+  return raws;
+}
+
+/** Parses the content of a heading line into its attributes. */
+function parseContent(
+  content: string, genogramMode: boolean, lineNo: number, warnings: string[],
+): Omit<Entry, 'lineNo' | 'level'> {
+  let label: string | null = null;
+  let lineStyle: string | null = null;
+  let shape: string | null = null;
+  let color: string | null = null;
+  let rest = content;
+  const colorMatch = colorPattern.exec(rest);
+  if (colorMatch) {
+    color = '#' + colorMatch[1];
+    rest = rest.slice(0, colorMatch.index);
+  } else if (colorTypoPattern.test(rest)) {
+    warnings.push(`${lineNo}行目: 「:#」の後が16進3桁または6桁でない（色の書き間違いの可能性）。テキストの一部として扱う`);
+  }
+
+  let labelTaken = false;
+  let lineTaken = false;
+  let shapeTaken = false;
+  let gotAny = false;
+  for (;;) {
+    if (rest.startsWith('|')) {
+      if (genogramMode && gotAny) break;
+      if (labelTaken) {
+        warnings.push(`${lineNo}行目: ラベルが2回以上指定されている。2個目以降をテキストの一部として扱う`);
+        break;
+      }
+      const closeIndex = rest.indexOf('|', 1);
+      if (closeIndex < 0) {
+        warnings.push(`${lineNo}行目: ラベルの閉じ「|」が無い。「|」以降をテキストの一部として扱う`);
+        break;
+      }
+      const labelText = pyStrip(rest.slice(1, closeIndex));
+      if (labelText === '') warnings.push(`${lineNo}行目: ラベルが空である。ラベル無しとして扱う`);
+      else label = labelText;
+      labelTaken = true;
+      gotAny = true;
+      rest = stripLeft(rest.slice(closeIndex + 1));
+      continue;
+    }
+    const nameMatch = namePattern.exec(rest);
+    if (nameMatch) {
+      const name = nameMatch[1];
+      if (lineNameMap.has(name)) {
+        if (lineTaken) {
+          warnings.push(`${lineNo}行目: 線種名が2回以上指定されている（${name}）。2回目以降をテキストの一部として扱う`);
+          break;
+        }
+        lineStyle = lineNameMap.get(name)!;
+        lineTaken = true;
+      } else if (shapeNameMap.has(name)) {
+        if (shapeTaken) {
+          warnings.push(`${lineNo}行目: 形状名が2回以上指定されている（${name}）。2回目以降をテキストの一部として扱う`);
+          break;
+        }
+        shape = shapeNameMap.get(name)!;
+        shapeTaken = true;
+      } else {
+        warnings.push(`${lineNo}行目: 未知の線種名・形状名「${name};」（書き間違いの可能性）。テキストの一部として扱う`);
+        break;
+      }
+      gotAny = true;
+      rest = stripLeft(rest.slice(nameMatch[0].length));
+      continue;
+    }
+    break;
+  }
+  return { label, lineStyle, shape, text: pyStrip(rest), color };
+}
+
+function parseEntries(raws: RawHeading[], genogramMode: boolean): { entries: Entry[]; warnings: string[] } {
+  const entries: Entry[] = [];
+  const warnings: string[] = [];
+  for (const [lineNo, level, content] of raws) {
+    let entry: Entry = { lineNo, level, label: null, lineStyle: null, shape: null, text: '', color: null };
+    if (content !== '') entry = { lineNo, level, ...parseContent(content, genogramMode, lineNo, warnings) };
+    entries.push(entry);
+  }
+  return { entries, warnings };
 }
 
 // ---------------------------------------------------------------------------
-// Shared output helpers
+// Mermaid style lines shared by the diagram types (start of chapter 6)
 // ---------------------------------------------------------------------------
 
-const mermaidQuote = (text: string): string => text.split('"').join('#quot;');
-
-function mermaidNodeDef(nodeId: string, text: string, shape: string | null): string {
-  const [prefix, suffix] = shapeFormat.get(shape || 'rect')!;
-  return nodeId + prefix + mermaidQuote(text) + suffix;
-}
-
-const nodeDefinition = (node: TreeNode): string => mermaidNodeDef(node.nodeId, node.text, node.shape);
-
-function flowEdge(left: string, right: string, lineStyle: string, label: string | null): string {
-  const symbol = flowSymbols[lineStyle];
-  if (label) return `${left} ${symbol} |"${mermaidQuote(label)}"|${right}`;
-  return `${left} ${symbol} ${right}`;
-}
-
-function blockEdge(left: string, right: string, lineStyle: string, label: string | null, reverse: boolean): string {
-  const symbol = (reverse ? blockReversedSymbols : blockSymbols)[lineStyle];
-  if (label) return `${left} -- "${mermaidQuote(label)}" ${symbol} ${right}`;
-  return `${left} ${symbol} ${right}`;
-}
-
-function colorStyleLines(nodes: TreeNode[]): string[] {
+function commonStyleLines(roots: TreeNode[]): string[] {
   const lines: string[] = [];
-  for (const node of nodes) {
+  for (const node of iterDfs(roots)) {
     const borderless = node.shape === 'borderless';
     if (node.color && borderless) lines.push(`style ${node.nodeId} fill:${node.color},stroke:none`);
     else if (node.color) lines.push(`style ${node.nodeId} fill:${node.color}`);
@@ -1040,110 +939,72 @@ function colorStyleLines(nodes: TreeNode[]): string[] {
   return lines;
 }
 
-function spaceToken(count: number): string | null {
-  if (count <= 0) return null;
-  return count === 1 ? 'space' : `space:${count}`;
+function appendSection(lines: string[], section: string[]): void {
+  if (section.length) lines.push('', ...section);
 }
 
-/** items: [start column (0-based), span, text] -> one grid row of a block diagram. */
-function renderGridRow(items: Array<[number, number, string]>, width: number): string {
-  const parts: string[] = [];
-  let current = 0;
-  for (const [column, span, text] of [...items].sort((a, b) => a[0] - b[0])) {
-    const token = spaceToken(column - current);
-    if (token) parts.push(token);
-    parts.push(text);
-    current = column + span;
-  }
-  const token = spaceToken(width - current);
-  if (token) parts.push(token);
-  return parts.join(' ');
+function requireSingleRoot(roots: TreeNode[]): void {
+  if (roots.length !== 1) throw new ConditionError(`ルートがちょうど1個であること（ルートが${roots.length}個ある）`);
 }
 
-/** Level coordinates t(L) and T for `--layout tight` (10.1). */
-function tightLevelCoordinates(roots: TreeNode[], depth: number): { coords: Record<number, number>; total: number } {
-  const labeledLevels = new Set<number>();
-  for (const node of iterDepthFirst(roots)) {
-    if (node.level >= 2 && node.label) labeledLevels.add(node.level);
-  }
-  const coords: Record<number, number> = { 1: 1 };
-  for (let level = 1; level < depth; level++) {
-    const gap = labeledLevels.has(level + 1) ? 1 : 0;
-    coords[level + 1] = coords[level] + 1 + gap;
-  }
-  return { coords, total: coords[depth] };
-}
-
-/** Everything a generator needs. */
-class TypeContext {
-  constructor(
-    readonly forest: TreeNode[],
-    readonly tableForest: TreeNode[] | null,
-    readonly options: BlockOptions,
-    readonly reporter: Reporter,
-    readonly fenceLineNo: number,
-  ) {}
-
-  blockLabel(): string {
-    return `${this.fenceLineNo}行目のブロック`;
-  }
-
-  /** The node's line style (or --line). With `warnTypeId`, reverse / bidirectional arrows are dropped. */
-  resolveLineStyle(node: TreeNode | null, warnTypeId?: string): string {
-    let lineStyle = node !== null && node.lineStyle ? node.lineStyle : this.options.line;
-    if (warnTypeId && lineStyle in reverseOrBidirectional) {
-      this.reporter.warn(
-        `${this.blockLabel()}: 図種 ${warnTypeId} では逆矢印・双方向矢印を表現できないため、矢印を外した線種として扱う`);
-      lineStyle = reverseOrBidirectional[lineStyle];
-    }
-    return lineStyle;
-  }
-}
+type Generator = (roots: TreeNode[], opts: BlockOptions, ctx: BlockContext, typeId: string) => string[];
 
 // ---------------------------------------------------------------------------
 // hier-mind / hier-mindlabel (6.1, 6.2)
 // ---------------------------------------------------------------------------
 
-function generateMindmap(ctx: TypeContext, typeId: string, withLabel: boolean): string[] {
-  const root = requireSingleRoot(ctx.forest);
-  const { options, reporter } = ctx;
-  let direction = options.direction;
+const mindmapDirectionLines: Record<string, string> = {
+  TB: 'top to bottom direction', TD: 'top to bottom direction',
+  LR: 'left to right direction', RL: 'right to left direction',
+};
+
+const generateMindmap: Generator = (roots, opts, ctx, typeId) => {
+  requireSingleRoot(roots);
+  const allNodes = iterDfs(roots);
+  const hasLabel = allNodes.some(node => node.label);
+  if (typeId === 'hier-mind' && hasLabel) {
+    if (ctx.explicit) {
+      ctx.warn(`${ctx.blockPrefix()}: hier-mind の入力にラベルが含まれるため、hier-mindlabel として生成する`);
+    }
+    typeId = 'hier-mindlabel';
+  }
+
+  let direction = opts.direction;
   if (direction === 'BT') {
-    reporter.warn(`${ctx.blockLabel()}: 図種 ${typeId} では --direction BT はサポートされていないため、TB として扱う`);
+    ctx.warn(`${ctx.blockPrefix()}: ${typeId}: PlantUML mindmapでは方向 BT はサポートされていない。TB として扱う`);
     direction = 'TB';
   }
-  const directionLine = ({
-    TB: 'top to bottom direction', TD: 'top to bottom direction',
-    LR: 'left to right direction', RL: 'right to left direction',
-  } as Record<string, string>)[direction];
-  let lineStyle = options.line;
-  if (lineStyle in arrowStrip) {
-    reporter.warn(`${ctx.blockLabel()}: 図種 ${typeId} では矢印を表現できないため、--line ${lineStyle} を ${arrowStrip[lineStyle]} として扱う`);
-    lineStyle = arrowStrip[lineStyle];
+  const directionLine = mindmapDirectionLines[direction];
+
+  let lineStyle = opts.line;
+  if (isArrowStyle(lineStyle)) {
+    ctx.warn(`${ctx.blockPrefix()}: ${typeId}: PlantUML mindmapでは矢印を表現できない。`
+      + `--line ${lineStyle} を ${baseLineStyle(lineStyle)} として扱う`);
+    lineStyle = baseLineStyle(lineStyle);
   }
-  const nodes = iterDepthFirst([root]);
-  if (nodes.some(node => node.shape !== null && node.shape !== 'borderless' && node.shape !== 'rounded')) {
-    reporter.warn(`${ctx.blockLabel()}: 図種 ${typeId}: PlantUML mindmapでは枠の形状を表現できない（「無枠」「角丸」以外の形状指定を無視する）`);
+
+  if (allNodes.some(node => !(node.shape === null || node.shape === 'rounded' || node.shape === 'borderless'))) {
+    ctx.warn(`${ctx.blockPrefix()}: ${typeId}: PlantUML mindmapでは枠の形状を表現できない。`
+      + '形状の指定（無枠・角丸を除く）を無視する');
   }
-  if (nodes.some(node => node.lineStyle)) {
-    reporter.warn(`${ctx.blockLabel()}: 図種 ${typeId}: PlantUML mindmapでは節ごとの線種を変更できない（線種名指定を無視する）`);
+  if (allNodes.some(node => node.lineStyle)) {
+    ctx.warn(`${ctx.blockPrefix()}: ${typeId}: PlantUML mindmapでは節ごとの線種を変更できない。線種名の指定を無視する`);
   }
-  if (withLabel && root.label) {
-    reporter.warn(`${root.lineNo}行目: 図種 ${typeId} ではルートのラベルを表現できないため無視する`);
-  }
+  if (roots[0].label) ctx.warn(`${roots[0].lineNo}行目: ${typeId}: ルートのラベルを無視する`);
 
   let padding: number;
   let margin: number;
-  if (options.layout === 'tight') [padding, margin] = [3, 2];
-  else if (options.layout === 'normal') [padding, margin] = [3, 5];
+  if (opts.layout === 'tight') [padding, margin] = [3, 2];
+  else if (opts.layout === 'normal') [padding, margin] = [3, 5];
   else [padding, margin] = [5, 10];
 
   const lines = ['@startmindmap', '<style>', 'mindmapDiagram {', '  node {', '    RoundCorner 0',
     `    Padding ${padding}`, `    Margin ${margin}`, '  }'];
-  for (const node of nodes) {
-    if (node.shape === 'rounded' || node.color) {
+  for (const node of allNodes) {
+    const rounded = node.shape === 'rounded';
+    if (rounded || node.color) {
       lines.push(`  .${node.nodeId}Node {`);
-      if (node.shape === 'rounded') lines.push('    RoundCorner 8');
+      if (rounded) lines.push('    RoundCorner 8');
       if (node.color) lines.push(`    BackgroundColor ${node.color}`);
       lines.push('  }');
     }
@@ -1152,15 +1013,19 @@ function generateMindmap(ctx: TypeContext, typeId: string, withLabel: boolean): 
   else if (lineStyle === 'thick') lines.push('  arrow {', '    LineThickness 4', '  }');
   lines.push('}', '</style>', directionLine);
 
-  const vertical = direction === 'TB' || direction === 'TD';
-  const altLabel = vertical ? (lineStyle === 'dotted' ? ':' : '|') : (lineStyle === 'dotted' ? '…' : '-');
+  let altLabel: string;
+  if (direction === 'LR' || direction === 'RL') altLabel = lineStyle === 'dotted' ? '…' : '-';
+  else altLabel = lineStyle === 'dotted' ? ':' : '|';
+
+  const nodeLine = (node: TreeNode, depth: number): string => {
+    const stars = '*'.repeat(depth) + (node.shape === 'borderless' ? '_' : '');
+    const suffix = (node.shape === 'rounded' || node.color) ? ` <<${node.nodeId}Node>>` : '';
+    return `${stars} ${node.text}${suffix}`;
+  };
 
   const emit = (node: TreeNode, depth: number): void => {
-    const stars = '*'.repeat(depth) + (node.shape === 'borderless' ? '_' : '');
-    let line = `${stars} ${node.text}`;
-    if (node.shape === 'rounded' || node.color) line += ` <<${node.nodeId}Node>>`;
-    lines.push(line);
-    const labeledGroup = withLabel && node.children.some(child => child.label);
+    lines.push(nodeLine(node, depth));
+    const labeledGroup = node.children.some(child => child.label);
     for (const child of node.children) {
       if (labeledGroup) {
         lines.push('*'.repeat(depth + 1) + '_ ' + (child.label || altLabel));
@@ -1171,90 +1036,115 @@ function generateMindmap(ctx: TypeContext, typeId: string, withLabel: boolean): 
     }
   };
 
-  emit(root, 1);
+  emit(roots[0], 1);
   lines.push('@endmindmap');
   return lines;
-}
+};
 
 // ---------------------------------------------------------------------------
 // hier-flow (6.3)
 // ---------------------------------------------------------------------------
 
-function generateHierFlow(ctx: TypeContext): string[] {
-  const root = requireSingleRoot(ctx.forest);
-  const { options } = ctx;
-  const direction = options.direction;
+function warnReverseOrBidirectional(roots: TreeNode[], opts: BlockOptions, ctx: BlockContext, typeId: string): void {
+  const used = isReverseOrBidirectional(opts.line)
+    || iterDfs(roots).some(node => node.lineStyle && isReverseOrBidirectional(node.lineStyle));
+  if (used) {
+    ctx.warn(`${ctx.blockPrefix()}: ${typeId}: この図種では逆矢印・双方向矢印を表現できない。矢印を外した線種として扱う`);
+  }
+}
+
+function effectiveLine(node: TreeNode, opts: BlockOptions, stripReverse: boolean): string {
+  let style = node.lineStyle || opts.line;
+  if (stripReverse && isReverseOrBidirectional(style)) style = baseLineStyle(style);
+  return style;
+}
+
+const flowReverseDirection: Record<string, string> = { TB: 'BT', TD: 'BT', BT: 'TB', LR: 'RL', RL: 'LR' };
+
+const generateHierFlow: Generator = (roots, opts, ctx, typeId) => {
+  requireSingleRoot(roots);
+  warnReverseOrBidirectional(roots, opts, ctx, typeId);
+
+  const direction = opts.direction;
   const vertical = direction === 'TB' || direction === 'TD' || direction === 'BT';
-  const reverse = options.arrowDirection === 'reverse';
   let padding = 8;
   let nodeSpacing = 30;
   let rankSpacing = 30;
-  const layout = options.layout;
-  if (layout === 'tight') {
+  if (opts.layout === 'tight') {
     nodeSpacing = 15;
     rankSpacing = 15;
-  } else if (layout === 'spacyXY') {
+  } else if (opts.layout === 'spacyXY') {
     nodeSpacing = 50;
     rankSpacing = 50;
-  } else if (layout === 'spacyX') {
+  } else if (opts.layout === 'spacyX') {
     if (vertical) nodeSpacing = 50;
     else rankSpacing = 50;
-  } else if (layout === 'spacyY') {
+  } else if (opts.layout === 'spacyY') {
     if (vertical) rankSpacing = 50;
     else nodeSpacing = 50;
-  } else if (layout === 'spacyPadding') {
+  } else if (opts.layout === 'spacyPadding') {
     padding = 16;
   }
+
+  const reverse = opts.arrowDirection === 'reverse';
+  const outDirection = reverse ? flowReverseDirection[direction] : direction;
+
   const lines = ['---', 'config:', '  flowchart:', `    padding: ${padding}`,
     `    nodeSpacing: ${nodeSpacing}`, `    rankSpacing: ${rankSpacing}`,
     '    diagramPadding: 5', '---'];
-  if (options.curve !== 'default') lines.push('%%{init:{"flowchart":{"curve":"' + options.curve + '"}}}%%');
-  lines.push('flowchart ' + (reverse ? flowReverseDirection[direction] : direction));
+  if (opts.curve !== 'default') lines.push(`%%{init:{"flowchart":{"curve":"${opts.curve}"}}}%%`);
+  lines.push(`flowchart ${outDirection}`);
 
   const defined = new Set<string>();
-  const reference = (node: TreeNode): string => {
+  const ref = (node: TreeNode): string => {
     if (defined.has(node.nodeId)) return node.nodeId;
     defined.add(node.nodeId);
-    return nodeDefinition(node);
+    return shapeDef(node.nodeId, node.text, node.shape);
   };
 
-  let edgeCount = 0;
-  for (const parent of iterBreadthFirst([root])) {
-    for (const child of parent.children) {
-      const lineStyle = ctx.resolveLineStyle(child, 'hier-flow');
-      let left: string;
-      let right: string;
-      if (reverse) {
-        left = reference(child);
-        right = reference(parent);
-      } else {
-        left = reference(parent);
-        right = reference(child);
-      }
-      lines.push(flowEdge(left, right, lineStyle, child.label));
-      edgeCount += 1;
+  const root = roots[0];
+  const edges = iterBfsEdges(roots);
+  if (!edges.length) lines.push(ref(root));
+  for (const [parent, child] of edges) {
+    const style = effectiveLine(child, opts, true);
+    let left: string;
+    let right: string;
+    if (reverse) {
+      left = ref(child);
+      right = ref(parent);
+    } else {
+      left = ref(parent);
+      right = ref(child);
     }
+    lines.push(flowEdge(left, right, style, child.label));
   }
-  if (edgeCount === 0) {
-    ctx.resolveLineStyle(null, 'hier-flow');
-    lines.push(nodeDefinition(root));
-  }
-  const styles = colorStyleLines(iterDepthFirst([root]));
-  if (styles.length) lines.push('', ...styles);
+  appendSection(lines, commonStyleLines(roots));
   return lines;
+};
+
+// ---------------------------------------------------------------------------
+// Level coordinates for --layout tight (10.1)
+// ---------------------------------------------------------------------------
+
+function tightLevelCoords(roots: TreeNode[], depth: number): [Record<number, number>, number] {
+  const labeledLevels = new Set<number>();
+  for (const node of iterDfs(roots)) if (node.label && node.level >= 2) labeledLevels.add(node.level);
+  const coords: Record<number, number> = { 1: 1 };
+  for (let level = 1; level < depth; level++) {
+    const gap = labeledLevels.has(level + 1) ? 1 : 0;
+    coords[level + 1] = coords[level] + 1 + gap;
+  }
+  return [coords, coords[depth]];
 }
 
 // ---------------------------------------------------------------------------
 // hier-block (6.4, 10.2-10.4)
 // ---------------------------------------------------------------------------
 
-function generateHierBlock(ctx: TypeContext): string[] {
-  const root = requireSingleRoot(ctx.forest);
-  const { options } = ctx;
-  const layout = options.layout;
-  const direction = options.direction === 'TD' ? 'TB' : options.direction;
-  const reverse = options.arrowDirection === 'reverse';
-  const depth = maxLevel([root]);
+const generateHierBlock: Generator = (roots, opts) => {
+  requireSingleRoot(roots);
+  const root = roots[0];
+  const depth = maxLevel(roots);
 
   const positions = new Map<string, number>();
   let leafCounter = 0;
@@ -1270,800 +1160,746 @@ function generateHierBlock(ctx: TypeContext): string[] {
   };
   assignPosition(root);
   const leafCount = leafCounter;
-  const { coords: tightCoords, total: tightTotal } = tightLevelCoordinates([root], depth);
+
+  const layout = opts.layout;
   const spacyX = layout === 'spacyX' || layout === 'spacyXY';
   const spacyY = layout === 'spacyY' || layout === 'spacyXY';
+  const tight = layout === 'tight';
+  const [tightCoords, tightTotal] = tightLevelCoords(roots, depth);
+  const direction = opts.direction === 'TD' ? 'TB' : opts.direction;
 
   let width: number;
   let rowCount: number;
   let cellOf: (node: TreeNode) => [number, number];
-  const levels = Array.from({ length: depth }, (_, i) => i + 1);
   if (direction === 'TB' || direction === 'BT') {
     width = spacyX ? 2 * leafCount - 1 : leafCount;
-    let rowOfLevel: Record<number, number>;
-    if (layout === 'tight') {
-      rowOfLevel = Object.fromEntries(levels.map(level => [level, tightCoords[level]]));
-      rowCount = tightTotal;
-    } else if (spacyY) {
-      rowOfLevel = Object.fromEntries(levels.map(level => [level, 3 * level - 2]));
-      rowCount = 3 * depth - 2;
-    } else {
-      rowOfLevel = Object.fromEntries(levels.map(level => [level, 2 * level - 1]));
-      rowCount = 2 * depth - 1;
-    }
-    if (direction === 'BT') {
-      const total = rowCount;
-      rowOfLevel = Object.fromEntries(levels.map(level => [level, total + 1 - rowOfLevel[level]]));
-    }
+    if (tight) rowCount = tightTotal;
+    else if (spacyY) rowCount = 3 * depth - 2;
+    else rowCount = 2 * depth - 1;
     cellOf = (node) => {
-      const position = positions.get(node.nodeId)!;
-      return [rowOfLevel[node.level], spacyX ? 2 * position - 1 : position];
+      const pos = positions.get(node.nodeId)!;
+      const col = spacyX ? 2 * pos - 1 : pos;
+      const level = node.level;
+      let row: number;
+      if (tight) row = tightCoords[level];
+      else if (spacyY) row = 3 * level - 2;
+      else row = 2 * level - 1;
+      if (direction === 'BT') row = rowCount + 1 - row;
+      return [row, col];
     };
   } else {
-    let columnOfLevel: Record<number, number>;
-    if (layout === 'tight') {
-      columnOfLevel = Object.fromEntries(levels.map(level => [level, tightCoords[level]]));
-      width = tightTotal;
-    } else if (spacyX) {
-      columnOfLevel = Object.fromEntries(levels.map(level => [level, 3 * level - 2]));
-      width = 3 * depth - 2;
-    } else {
-      columnOfLevel = Object.fromEntries(levels.map(level => [level, 2 * level - 1]));
-      width = 2 * depth - 1;
-    }
-    if (direction === 'RL') {
-      const total = width;
-      columnOfLevel = Object.fromEntries(levels.map(level => [level, total + 1 - columnOfLevel[level]]));
-    }
+    if (tight) width = tightTotal;
+    else if (spacyX) width = 3 * depth - 2;
+    else width = 2 * depth - 1;
     rowCount = spacyY ? 2 * leafCount - 1 : leafCount;
     cellOf = (node) => {
-      const position = positions.get(node.nodeId)!;
-      return [spacyY ? 2 * position - 1 : position, columnOfLevel[node.level]];
+      const pos = positions.get(node.nodeId)!;
+      const row = spacyY ? 2 * pos - 1 : pos;
+      const level = node.level;
+      let col: number;
+      if (tight) col = tightCoords[level];
+      else if (spacyX) col = 3 * level - 2;
+      else col = 2 * level - 1;
+      if (direction === 'RL') col = width + 1 - col;
+      return [row, col];
     };
   }
 
-  const rows: Array<Array<[number, number, string]>> = Array.from({ length: rowCount }, () => []);
-  for (const node of iterDepthFirst([root])) {
-    const [row, column] = cellOf(node);
-    rows[row - 1].push([column - 1, 1, nodeDefinition(node)]);
+  const cellMap = new Map<string, string>();
+  for (const node of iterDfs(roots)) {
+    const [row, col] = cellOf(node);
+    cellMap.set(cellKey(row, col), shapeDef(node.nodeId, node.text, node.shape));
   }
 
   const lines: string[] = [];
-  if (layout === 'spacyPadding') lines.push(...blockSpacyFrontmatter);
+  if (layout === 'spacyPadding') lines.push(...blockFrontmatter);
   lines.push('block', `columns ${width}`);
-  lines.push(...rows.map(items => renderGridRow(items, width)));
-  const edges: string[] = [];
-  for (const parent of iterBreadthFirst([root])) {
-    for (const child of parent.children) {
-      edges.push(blockEdge(parent.nodeId, child.nodeId, ctx.resolveLineStyle(child), child.label, reverse));
-    }
-  }
-  if (edges.length) lines.push('', ...edges);
-  const styles = colorStyleLines(iterDepthFirst([root]));
-  if (styles.length) lines.push('', ...styles);
+  lines.push(...renderGrid(cellMap, rowCount, width));
+  const reverse = opts.arrowDirection === 'reverse';
+  const edgeLines = iterBfsEdges(roots).map(([parent, child]) =>
+    blockEdge(parent.nodeId, child.nodeId, effectiveLine(child, opts, false), child.label, reverse));
+  appendSection(lines, edgeLines);
+  appendSection(lines, commonStyleLines(roots));
   return lines;
-}
+};
 
 // ---------------------------------------------------------------------------
-// fishBone (chapter 7)
+// fishBone (7)
 // ---------------------------------------------------------------------------
 
-function generateFishBone(ctx: TypeContext): string[] {
-  const root = requireSingleRoot(ctx.forest);
+const generateFishBone: Generator = (roots) => {
+  requireSingleRoot(roots);
   const lines = ['ishikawa-beta'];
-  for (const node of iterDepthFirst([root])) lines.push('  '.repeat(node.level) + node.text);
+  for (const node of iterDfs(roots)) lines.push('  '.repeat(node.level) + node.text);
   return lines;
-}
+};
 
 // ---------------------------------------------------------------------------
 // pie (8.1)
 // ---------------------------------------------------------------------------
 
-function generatePie(ctx: TypeContext): string[] {
-  const root = requireSingleRoot(ctx.forest);
-  const slices = root.children;
-  if (!slices.length) throw new ConditionError('レベル2の節が1個も無い');
-  if (maxLevel([root]) >= 3) throw new ConditionError('レベル3以上の節が存在する');
-  const parsedSlices: Array<[string, string, string | null]> = [];
-  for (const node of slices) {
-    const text = node.text;
-    const colonIndex = text.lastIndexOf(':');
-    const name = colonIndex >= 0 ? stripBlank(text.slice(0, colonIndex)) : '';
-    const value = colonIndex >= 0 ? stripBlank(text.slice(colonIndex + 1)) : '';
-    if (colonIndex < 0 || !numberRe.test(value) || name === '') {
-      throw new ConditionError(`${node.lineNo}行目のレベル2の節「${text}」が「名称:数値」形式でない`);
+const numberPattern = /^[0-9]+(\.[0-9]+)?$/;
+
+/** Splits at the last ':'; returns [name, number] when the right side is a number. */
+function splitNameNumber(text: string): [string, string] | null {
+  const index = text.lastIndexOf(':');
+  if (index < 0) return null;
+  const name = pyStrip(text.slice(0, index));
+  const number = pyStrip(text.slice(index + 1));
+  if (!numberPattern.test(number)) return null;
+  return [name, number];
+}
+
+const generatePie: Generator = (roots, _opts, ctx) => {
+  requireSingleRoot(roots);
+  const root = roots[0];
+  if (!root.children.length) throw new ConditionError('レベル2の節が1個以上あること');
+  const slices: Array<[string, string, string | null]> = [];
+  for (const child of root.children) {
+    if (child.children.length) {
+      throw new ConditionError(`レベル3以上が存在しないこと（${child.children[0].lineNo}行目）`);
     }
-    parsedSlices.push([name, value, node.color]);
+    const parsed = splitNameNumber(child.text);
+    if (parsed === null || parsed[0] === '') {
+      throw new ConditionError(`全レベル2節が「名称:数値」形式であること（${child.lineNo}行目）`);
+    }
+    slices.push([parsed[0], parsed[1], child.color]);
   }
-  if (parsedSlices.length >= 13) {
-    ctx.reporter.warn(`${ctx.blockLabel()}: 図種 pie のスライスが13個以上ある（色は12個目まで割り当て、13個目以降の色指定は無視する）`);
+  if (slices.length >= 13) {
+    ctx.warn(`${ctx.blockPrefix()}: pie: スライスが${slices.length}個ある。`
+      + '色は12個目まで割り当て、13個目以降の色指定は無視する');
   }
   const themeItems: string[] = [];
-  parsedSlices.slice(0, 12).forEach(([, , color], index) => {
-    if (color) themeItems.push(`"pie${index + 1}":"${color}"`);
+  slices.forEach(([, , color], index) => {
+    if (color && index + 1 <= 12) themeItems.push(`"pie${index + 1}":"${color}"`);
   });
   themeItems.push('"pieOpacity":1');
   const lines = ['%%{init: {"theme":"base","themeVariables":{'];
   themeItems.forEach((item, index) => lines.push('  ' + item + (index < themeItems.length - 1 ? ',' : '')));
   lines.push('}}}%%');
   lines.push('pie showData');
-  lines.push('title ' + root.text);
-  for (const [name, value] of parsedSlices) lines.push(`"${mermaidQuote(name)}" : ${value}`);
+  lines.push(`title ${root.text}`);
+  for (const [name, number] of slices) lines.push(`"${quoteText(name)}" : ${number}`);
   return lines;
-}
+};
 
 // ---------------------------------------------------------------------------
 // venn (8.2)
 // ---------------------------------------------------------------------------
 
-function generateVenn(ctx: TypeContext): string[] {
-  const roots = ctx.forest;
-  const nodes = iterDepthFirst(roots);
-  if (maxLevel(roots) > 3) throw new ConditionError('レベル4以上の節が存在する（レベルは3以下）');
-  const level1Count = nodes.filter(node => node.level === 1).length;
-  const level2Count = nodes.filter(node => node.level === 2).length;
-  const level3Count = nodes.filter(node => node.level === 3).length;
-  if (!(level1Count >= 1 && level1Count <= 3)) throw new ConditionError(`レベル1の節が${level1Count}個ある（1個以上3個以下）`);
-  if (level2Count > 3) throw new ConditionError(`レベル2の節が${level2Count}個ある（高々3個）`);
-  if (level3Count > 1) throw new ConditionError(`レベル3の節が${level3Count}個ある（高々1個）`);
-  const level2Sets = [[1, 2], [1, 3], [2, 3]];
-  const bodyLines: string[] = [];
-  const styleLines: string[] = [];
-  let seenSets = 0;
-  let seenLevel2 = 0;
-  for (const node of nodes) {
-    const text = node.text;
-    const colonIndex = text.lastIndexOf(':');
-    let number: string | null = null;
-    let name = text;
-    if (colonIndex >= 0) {
-      const candidate = stripBlank(text.slice(colonIndex + 1));
-      if (numberRe.test(candidate)) {
-        number = candidate;
-        name = text.slice(0, colonIndex);
-      }
-    }
-    name = stripBlank(name);
-    if (name === '') throw new ConditionError(`${node.lineNo}行目の節の名称が空である`);
+const vennLevel2Sets: ReadonlyArray<readonly [number, number]> = [[1, 2], [1, 3], [2, 3]];
+
+const generateVenn: Generator = (roots) => {
+  const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+  const body: string[] = [];
+  const styles: string[] = [];
+  for (const node of iterDfs(roots)) {
+    if (node.level > 3) throw new ConditionError(`レベルは3以下であること（${node.lineNo}行目）`);
+    const parsed = splitNameNumber(node.text);
+    let name: string;
+    let number: string | null;
+    if (parsed === null) [name, number] = [pyStrip(node.text), null];
+    else [name, number] = parsed;
+    if (name === '') throw new ConditionError(`全節の名称が空でないこと（${node.lineNo}行目）`);
+    counts[node.level] += 1;
+    const index = counts[node.level];
     let region: string;
     let line: string;
     if (node.level === 1) {
-      seenSets += 1;
-      region = `N${seenSets}`;
-      line = `  set ${region}["${mermaidQuote(name)}"]`;
+      if (index > 3) throw new ConditionError(`レベル1は高々3個であること（${node.lineNo}行目）`);
+      region = `N${index}`;
+      line = `  set ${region}["${quoteText(name)}"]`;
+    } else if (node.level === 2) {
+      if (index > 3) throw new ConditionError(`レベル2は高々3個であること（${node.lineNo}行目）`);
+      const sets = vennLevel2Sets[index - 1];
+      if (counts[1] < Math.max(...sets)) {
+        throw new ConditionError(`対応集合の出現: ${index}番目のレベル2には集合 N${sets[0]}・N${sets[1]} `
+          + `がその前に出現していること（${node.lineNo}行目）`);
+      }
+      region = `N${sets[0]},N${sets[1]}`;
+      line = `  union ${region}["${quoteText(name)}"]`;
     } else {
-      let required: number[];
-      if (node.level === 2) {
-        required = level2Sets[seenLevel2];
-        seenLevel2 += 1;
-      } else {
-        required = [1, 2, 3];
+      if (index > 1) throw new ConditionError(`レベル3は高々1個であること（${node.lineNo}行目）`);
+      if (counts[1] < 3) {
+        throw new ConditionError('対応集合の出現: レベル3には集合 N1・N2・N3 が'
+          + `その前に出現していること（${node.lineNo}行目）`);
       }
-      if (Math.max(...required) > seenSets) {
-        const needed = required.map(k => `N${k}`).join('・');
-        throw new ConditionError(`${node.lineNo}行目の節に対応する集合（${needed}）がその節より前にすべて出現していない`);
-      }
-      region = required.map(k => `N${k}`).join(',');
-      line = `  union ${region}["${mermaidQuote(name)}"]`;
+      region = 'N1,N2,N3';
+      line = `  union ${region}["${quoteText(name)}"]`;
     }
-    if (number !== null) line += ':' + number;
-    bodyLines.push(line);
-    if (node.color) styleLines.push(`  style ${region} fill:${node.color}`);
+    if (number !== null) line += `:${number}`;
+    body.push(line);
+    if (node.color) styles.push(`  style ${region} fill:${node.color}`);
   }
-  const lines = ['venn-beta', ...bodyLines];
-  if (styleLines.length) lines.push('', ...styleLines);
+  if (counts[1] < 1) throw new ConditionError('レベル1は1個以上であること');
+  const lines = ['venn-beta', ...body];
+  appendSection(lines, styles);
   return lines;
-}
+};
 
 // ---------------------------------------------------------------------------
 // table types (8.3)
 // ---------------------------------------------------------------------------
 
-function generateTable(ctx: TypeContext, typeId: string): string[] {
-  const roots = ctx.tableForest!;
-  if (!roots.length) throw new ConditionError('ルートが1個も無い');
-  if (maxLevel(roots) >= 3) throw new ConditionError('レベル3以上の節が存在する（レベルは2以下）');
-  const boldColumn = typeId.length > 5 && /[0-9]/.test(typeId[5]) ? Number(typeId[5]) : null;
-  const centering = typeId.endsWith('c');
-  const tableRows: string[][] = [];
+const generateTable: Generator = (roots, _opts, _ctx, typeId) => {
+  if (!roots.length) throw new ConditionError('ルートが1個以上あること');
+  let rows: string[][] = [];
   for (const root of roots) {
-    const cells = [root.text, ...root.children.map(child => child.text)]
-      .map(cell => (cell.replace(/[ \t]/g, '') === '' ? fullWidthSpace : cell));
-    tableRows.push(cells);
-  }
-  const columnWidths = new Map<number, number>();
-  for (const cells of tableRows) {
-    cells.forEach((cell, columnIndex) => {
-      columnWidths.set(columnIndex, Math.max(columnWidths.get(columnIndex) ?? 0, displayWidth(cell)));
-    });
-  }
-  const lines = ['@startsalt', '{#'];
-  tableRows.forEach((cells, rowIndex) => {
-    const outCells: string[] = [];
-    cells.forEach((cell, columnIndex) => {
-      let text = cell;
-      if (boldColumn !== null && (rowIndex === 0 || columnIndex === boldColumn - 1)) text = `<b>${text}</b>`;
-      if (centering) {
-        const padWidth = columnWidths.get(columnIndex)! - displayWidth(cell);
-        const padCount = Math.floor(padWidth / 2);
-        const leftCount = Math.floor(padCount / 2);
-        let rightCount = padCount - leftCount;
-        if (columnIndex === cells.length - 1) rightCount = 0;
-        text = fullWidthSpace.repeat(leftCount) + text + fullWidthSpace.repeat(rightCount);
+    for (const child of root.children) {
+      if (child.children.length) {
+        throw new ConditionError(`レベル3以上が存在しないこと（${child.children[0].lineNo}行目）`);
       }
-      outCells.push(text);
+    }
+    rows.push([root.text, ...root.children.map(child => child.text)]);
+  }
+  rows = rows.map(row => row.map(cell => (cell.replace(/[ \t]/g, '') === '' ? fullWidthSpace : cell)));
+
+  const boldColumn = /^[0-9]$/.test(typeId.slice(5, 6)) ? Number(typeId[5]) : null;
+  const centering = typeId.endsWith('c');
+
+  const columnWidths = new Map<number, number>();
+  for (const row of rows) {
+    row.forEach((cell, index) => {
+      columnWidths.set(index + 1, Math.max(columnWidths.get(index + 1) ?? 0, displayWidth(cell)));
     });
-    lines.push('| ' + outCells.join(' | '));
+  }
+
+  const lines = ['@startsalt', '{#'];
+  rows.forEach((row, rowIndex) => {
+    const cellStrings: string[] = [];
+    row.forEach((cell, index) => {
+      const col = index + 1;
+      let text = cell;
+      if (boldColumn !== null && (rowIndex === 0 || col === boldColumn)) text = `<b>${text}</b>`;
+      if (centering) {
+        const pad = columnWidths.get(col)! - displayWidth(cell);
+        const quarter = Math.floor(pad / 2);
+        const left = Math.floor(quarter / 2);
+        let right = quarter - left;
+        if (col === row.length) right = 0;
+        text = fullWidthSpace.repeat(left) + text + fullWidthSpace.repeat(right);
+      }
+      cellStrings.push(text);
+    });
+    lines.push('| ' + cellStrings.join(' | '));
   });
   lines.push('}', '@endsalt');
   return lines;
-}
+};
 
 // ---------------------------------------------------------------------------
-// struct-flow (10.5-10.6)
+// struct-flow (10.5-10.7)
 // ---------------------------------------------------------------------------
 
-function generateStructFlow(ctx: TypeContext): string[] {
-  const roots = ctx.forest;
-  const { options } = ctx;
-  const layout = options.layout;
+const generateStructFlow: Generator = (roots, opts, ctx, typeId) => {
+  if (!roots.length) throw new ConditionError('ルートが1個以上あること');
+  warnReverseOrBidirectional(roots, opts, ctx, typeId);
   const depth = maxLevel(roots);
-  const { coords: tightCoords, total: tightTotal } = tightLevelCoordinates(roots, depth);
-  const levels = Array.from({ length: depth }, (_, i) => i + 1);
-  let columnOfLevel: Record<number, number>;
-  let width: number;
-  if (layout === 'tight') {
-    columnOfLevel = Object.fromEntries(levels.map(level => [level, tightCoords[level]]));
-    width = tightTotal;
-  } else if (layout === 'spacyX' || layout === 'spacyXY') {
-    columnOfLevel = Object.fromEntries(levels.map(level => [level, 3 * level - 2]));
-    width = 3 * depth - 2;
-  } else {
-    columnOfLevel = Object.fromEntries(levels.map(level => [level, 2 * level - 1]));
-    width = 2 * depth - 1;
-  }
+  const layout = opts.layout;
+  const spacyX = layout === 'spacyX' || layout === 'spacyXY';
   const spacyY = layout === 'spacyY' || layout === 'spacyXY';
-  const blankRow = renderGridRow([], width);
+  const [tightCoords, tightTotal] = tightLevelCoords(roots, depth);
+  let width: number;
+  if (layout === 'tight') width = tightTotal;
+  else if (spacyX) width = 3 * depth - 2;
+  else width = 2 * depth - 1;
 
-  const groups: Array<Array<Array<[number, number, string]>>> = [];
+  const colOf = (level: number): number => {
+    if (layout === 'tight') return tightCoords[level];
+    if (spacyX) return 3 * level - 2;
+    return 2 * level - 1;
+  };
+
+  const groups: Array<Array<Map<number, string>>> = [];
   for (const root of roots) {
-    const rows: Array<Array<[number, number, string]>> = [];
-    const visit = (node: TreeNode, sameRow: boolean): void => {
-      if (!sameRow) rows.push([]);
-      rows[rows.length - 1].push([columnOfLevel[node.level] - 1, 1, nodeDefinition(node)]);
-      node.children.forEach((child, index) => visit(child, index === 0));
+    const groupRows: Array<Map<number, string>> = [];
+    const walk = (node: TreeNode, newRow: boolean): void => {
+      if (newRow) groupRows.push(new Map());
+      groupRows[groupRows.length - 1].set(colOf(node.level), shapeDef(node.nodeId, node.text, node.shape));
+      node.children.forEach((child, index) => walk(child, index !== 0));
     };
-    visit(root, false);
-    groups.push(rows);
+    walk(root, true);
+    groups.push(groupRows);
   }
 
   const lines: string[] = [];
-  if (layout === 'spacyPadding') lines.push(...blockSpacyFrontmatter);
+  if (layout === 'spacyPadding') lines.push(...blockFrontmatter);
   lines.push('block', `columns ${width}`);
-  groups.forEach((rows, groupIndex) => {
+  const fullSpace = spaceToken(width);
+  groups.forEach((groupRows, groupIndex) => {
     if (groupIndex > 0) {
       lines.push('');
-      if (spacyY) lines.push(blankRow);
+      if (spacyY) lines.push(fullSpace);
     }
-    rows.forEach((items, rowIndex) => {
-      if (rowIndex > 0 && spacyY) lines.push(blankRow);
-      lines.push(renderGridRow(items, width));
+    groupRows.forEach((rowCells, rowIndex) => {
+      if (rowIndex > 0 && spacyY) lines.push(fullSpace);
+      const cells: Array<string | undefined> = [];
+      for (let col = 1; col <= width; col++) cells.push(rowCells.get(col));
+      lines.push(renderRow(cells));
     });
   });
 
-  const edges: string[] = [];
-  const visitEdges = (node: TreeNode): void => {
+  const edgeLines: string[] = [];
+  const walkEdges = (node: TreeNode): void => {
     node.children.forEach((child, index) => {
-      const lineStyle = ctx.resolveLineStyle(child, 'struct-flow');
-      const source = child.label || index === 0 ? node : node.children[index - 1];
-      edges.push(blockEdge(source.nodeId, child.nodeId, lineStyle, child.label, false));
-      visitEdges(child);
+      const source = (child.label !== null || index === 0) ? node : node.children[index - 1];
+      const style = effectiveLine(child, opts, true);
+      edgeLines.push(blockEdge(source.nodeId, child.nodeId, style, child.label));
+      walkEdges(child);
     });
   };
+
   roots.forEach((root, rootIndex) => {
     if (rootIndex > 0) {
-      if (edges.length) edges.push('');
-      const lineStyle = ctx.resolveLineStyle(root, 'struct-flow');
-      edges.push(blockEdge(roots[rootIndex - 1].nodeId, root.nodeId, lineStyle, null, false));
+      if (edgeLines.length) edgeLines.push('');
+      const style = effectiveLine(root, opts, true);
+      edgeLines.push(blockEdge(roots[rootIndex - 1].nodeId, root.nodeId, style, null));
     }
-    visitEdges(root);
+    walkEdges(root);
   });
-  if (options.line in reverseOrBidirectional) ctx.resolveLineStyle(null, 'struct-flow');
-  if (edges.length) lines.push('', ...edges);
-  const styles = colorStyleLines(iterDepthFirst(roots));
-  if (styles.length) lines.push('', ...styles);
+  appendSection(lines, edgeLines);
+  appendSection(lines, commonStyleLines(roots));
   return lines;
-}
+};
 
 // ---------------------------------------------------------------------------
-// quadrant (chapter 9)
+// quadrant (9)
 // ---------------------------------------------------------------------------
 
+/** `formatCoord` for a value given in hundredths (25 -> '0.25', 40 -> '0.4'). */
 function formatHundredths(value: number): string {
   if (value % 10 === 0) return `${Math.floor(value / 100)}.${Math.floor((value % 100) / 10)}`;
   return `${Math.floor(value / 100)}.${String(value % 100).padStart(2, '0')}`;
 }
 
-function generateQuadrant(ctx: TypeContext): string[] {
-  const roots = ctx.forest;
-  if (roots.length !== 2) throw new ConditionError(`ルートがちょうど2個でない（ルートが${roots.length}個ある）`);
+const generateQuadrant: Generator = (roots) => {
+  if (roots.length !== 2) throw new ConditionError(`ルートがちょうど2個であること（ルートが${roots.length}個ある）`);
   for (const root of roots) {
-    if (root.children.length !== 2) throw new ConditionError(`${root.lineNo}行目のルートのレベル2の節がちょうど2個でない`);
+    if (root.children.length !== 2) {
+      throw new ConditionError(`レベル2の節が各ルートにちょうど2個であること（${root.lineNo}行目）`);
+    }
     for (const child of root.children) {
       if (!(child.children.length >= 1 && child.children.length <= 9)) {
-        throw new ConditionError(`${child.lineNo}行目のレベル2の節のレベル3の節が1個以上9個以下でない`);
+        throw new ConditionError(`レベル3の節が各レベル2節に1個以上9個以下であること（${child.lineNo}行目）`);
+      }
+      for (const grandChild of child.children) {
+        if (grandChild.children.length) {
+          throw new ConditionError(`レベル4以上が存在しないこと（${grandChild.children[0].lineNo}行目）`);
+        }
       }
     }
   }
-  if (maxLevel(roots) >= 4) throw new ConditionError('レベル4以上の節が存在する');
-  const quadrantOf: Record<string, number> = { '0,0': 3, '0,1': 2, '1,0': 4, '1,1': 1 };
-  const quadrantNodes: Record<number, TreeNode> = {};
-  roots.forEach((root, rootIndex) => {
-    root.children.forEach((child, childIndex) => {
-      quadrantNodes[quadrantOf[`${rootIndex},${childIndex}`]] = child;
-    });
-  });
+  const [first, second] = roots;
+  const quadrantOf: Record<number, TreeNode> = {
+    3: first.children[0], 2: first.children[1],
+    4: second.children[0], 1: second.children[1],
+  };
   const lines: string[] = [];
-  const fills: string[] = [];
-  for (let k = 1; k <= 4; k++) {
-    if (quadrantNodes[k].color) fills.push(`    quadrant${k}Fill: "${quadrantNodes[k].color}"`);
+  if ([1, 2, 3, 4].some(k => quadrantOf[k].color)) {
+    lines.push('---', 'config:', '  themeVariables:');
+    for (const k of [1, 2, 3, 4]) {
+      if (quadrantOf[k].color) lines.push(`    quadrant${k}Fill: "${quadrantOf[k].color}"`);
+    }
+    lines.push('---');
   }
-  if (fills.length) lines.push('---', 'config:', '  themeVariables:', ...fills, '---');
   lines.push('quadrantChart');
-  lines.push(`  x-axis "${mermaidQuote(roots[0].text)}" --> "${mermaidQuote(roots[1].text)}"`);
-  lines.push(`  y-axis "${mermaidQuote(roots[0].children[0].text)}" --> `
-    + `"${mermaidQuote(roots[0].children[1].text)}"`);
-  for (let k = 1; k <= 4; k++) lines.push(`  quadrant-${k} "${mermaidQuote(quadrantNodes[k].children[0].text)}"`);
+  lines.push(`  x-axis "${quoteText(first.text)}" --> "${quoteText(second.text)}"`);
+  lines.push(`  y-axis "${quoteText(first.children[0].text)}" --> "${quoteText(first.children[1].text)}"`);
+  for (const k of [1, 2, 3, 4]) lines.push(`  quadrant-${k} "${quoteText(quadrantOf[k].children[0].text)}"`);
   roots.forEach((root, rootIndex) => {
     const xValue = rootIndex === 0 ? 25 : 75;
     root.children.forEach((child, childIndex) => {
       const baseY = childIndex === 0 ? 40 : 90;
       child.children.slice(1).forEach((point, offset) => {
         const yValue = baseY - 5 * offset;
-        lines.push(`  "${mermaidQuote(point.text)}": `
-          + `[${formatHundredths(xValue)}, ${formatHundredths(yValue)}] radius:0`);
+        lines.push(`  "${quoteText(point.text)}": [${formatHundredths(xValue)}, ${formatHundredths(yValue)}] radius:0`);
       });
     });
   });
   return lines;
-}
+};
 
 // ---------------------------------------------------------------------------
-// star (10.8-10.9)
+// star (10.8-10.10)
 // ---------------------------------------------------------------------------
 
-function estimatedBlockSize(node: TreeNode): [number, number] {
-  const textWidth = estimatedTextWidth(node.text);
-  const shape = node.shape || 'rect';
-  if (shape === 'cyl') return [textWidth + 6, 43 + 0.18 * textWidth];
-  if (shape === 'circle') {
-    const diameter = pyHypot(textWidth, labelHeight) + 6;
-    return [diameter, diameter];
-  }
-  if (shape === 'dbl-circ') {
-    const diameter = pyHypot(textWidth, labelHeight) + 24;
-    return [diameter, diameter];
-  }
-  if (shape === 'diam') return [textWidth + 38, textWidth + 38];
-  return [textWidth + blockPaddingX, blockHeight];
+type StarCell = [col: number, row: number];
+
+/** Maps the values with blocks (and 0) to consecutive integers, keeping 0 at 0. */
+function compactAxis(values: number[]): Map<number, number> {
+  const ordered = [...new Set([...values, 0])].sort((a, b) => a - b);
+  const zeroIndex = ordered.indexOf(0);
+  return new Map(ordered.map((value, index) => [value, index - zeroIndex]));
 }
 
-const starAngles = (degree: number, count: number): number[] =>
-  Array.from({ length: count }, (_, i) => degree + (360 * i) / count);
-
-type StarCell = [number, number];
-
-function searchStarPlacement(center: TreeNode, peripherals: TreeNode[], options: BlockOptions, span: number): StarCell[] {
-  const [minLineLength, labelMargin, minBlockGap, cellGap] = starLayoutValues[options.layout];
-  const blockWidthRatio = options.blockWidth !== null ? options.blockWidth : 1;
-  const sizes = [center, ...peripherals].map(estimatedBlockSize);
-  const naturalWidth = Math.max(...sizes.map(size => size[0])) * blockWidthRatio;
-  const cellHeight = Math.max(...sizes.map(size => size[1]));
-  const columnWidth = naturalWidth / span;
-  const colPitch = columnWidth + cellGap;
-  const rowPitch = cellHeight + cellGap;
-  const drawnWidth = columnWidth * span + cellGap * (span - 1);
-  const needs: Array<[number, number]> = peripherals.map(node => (node.label
-    ? [estimatedTextWidth(node.label) + labelPaddingX + 2 * labelMargin, labelHeight + 2 * labelMargin]
-    : [minLineLength, minLineLength]));
-  const count = peripherals.length;
-  const degree = options.degree;
-  const angles = starAngles(degree, count);
-
-  const cellsFor = (radius: number): StarCell[] => angles.map((angle): StarCell => {
-    const theta = angle * degToRad;
-    const x = radius * Math.sin(theta);
-    const y = -radius * Math.cos(theta);
-    return [roundHalfAway(x / colPitch), roundHalfAway(y / rowPitch)];
+function expandAxis(values: number[], allValues: number[]): number[] {
+  const present = [...new Set([...allValues, 0])];
+  return values.map((value) => {
+    if (value > 0) return value + present.filter(q => q > 0 && q <= value).length;
+    if (value < 0) return value - present.filter(q => q >= value && q < 0).length;
+    return 0;
   });
-
-  const gaps = (cellA: StarCell, cellB: StarCell): [number, number] => [
-    Math.abs(cellA[0] - cellB[0]) * colPitch - drawnWidth,
-    Math.abs(cellA[1] - cellB[1]) * rowPitch - cellHeight,
-  ];
-
-  const isValid = (cells: StarCell[], relaxed: boolean): boolean => {
-    for (let index = 0; index < cells.length; index++) {
-      const [gapX, gapY] = gaps(cells[index], [0, 0]);
-      if (relaxed) {
-        if (!(gapX >= 0 || gapY >= 0)) return false;
-      } else if (!(gapX >= needs[index][0] || gapY >= needs[index][1])) {
-        return false;
-      }
-    }
-    const threshold = relaxed ? 0 : minBlockGap;
-    for (let i = 0; i < count; i++) {
-      for (let j = i + 1; j < count; j++) {
-        const [gapX, gapY] = gaps(cells[i], cells[j]);
-        if (!(gapX >= threshold || gapY >= threshold)) return false;
-      }
-    }
-    return true;
-  };
-
-  const distortion = (cells: StarCell[]): number => {
-    const step = 360 / count;
-    const deltas: number[] = [];
-    const rhos: number[] = [];
-    cells.forEach(([column, row], index) => {
-      const realX = column * colPitch;
-      const realY = row * rowPitch;
-      const alpha = pyMod(Math.atan2(realX, -realY) * radToDeg, 360);
-      const tau = pyMod(degree + step * index, 360);
-      const diff = Math.abs(alpha - tau) % 360;
-      deltas.push(Math.min(diff, 360 - diff));
-      rhos.push(pyHypot(realX, realY));
-    });
-    const meanRho = pySum(rhos) / rhos.length;
-    return angleWeight * Math.max(...deltas) / step + (Math.max(...rhos) - Math.min(...rhos)) / meanRho;
-  };
-
-  const radiusStep = Math.min(colPitch, rowPitch) / 8;
-  let firstRadius: number | null = null;
-  let bestCells: StarCell[] | null = null;
-  let bestScore = 0;
-  let bestRadius = 0;
-  for (let k = 0; ; k++) {
-    const radius = rowPitch + k * radiusStep;
-    if (radius > rowPitch * 1000) throw new ConditionError('放射状の有効な配置が見つからない');
-    const cells = cellsFor(radius);
-    if (isValid(cells, false)) {
-      if (firstRadius === null) firstRadius = radius;
-      const score = distortion(cells) + sizePenalty * (radius / firstRadius - 1);
-      if (bestCells === null || score < bestScore - 1e-9) {
-        bestCells = cells;
-        bestScore = score;
-        bestRadius = radius;
-      }
-    }
-    if (firstRadius !== null && radius > firstRadius * searchRange) break;
-  }
-
-  if (options.radius === null) return bestCells!;
-  const radius = bestRadius * options.radius;
-  const cells = cellsFor(radius);
-  if (!isValid(cells, true)) {
-    throw new ConditionError(
-      `--radius の倍率ではブロックどうしが重なる（間隔が0px未満となる。指定された倍率: ${formatG(options.radius)}）`);
-  }
-  return cells;
 }
 
-function tightStarPlacement(peripherals: TreeNode[], degree: number): StarCell[] {
-  const count = peripherals.length;
-  const angles = starAngles(degree, count);
+function computeStarCells(children: TreeNode[], degree: number, layout: string): StarCell[] {
+  const count = children.length;
   let cells: StarCell[] | null = null;
-  for (let scale = 1; scale <= tightMaxScale; scale++) {
-    const candidate = angles.map((angle): StarCell => {
-      const theta = angle * degToRad;
-      return [roundHalfAway(Math.sin(theta) * tightScaleX * scale), roundHalfAway(-Math.cos(theta) * tightScaleY * scale)];
-    });
-    const keys = new Set(candidate.map(([column, row]) => `${column},${row}`));
-    if (keys.size === count && !keys.has('0,0')) {
+  for (let scale = 1; scale <= gridMaxScale; scale++) {
+    const candidate: StarCell[] = [];
+    for (let index = 1; index <= count; index++) {
+      const theta = (degree + 360 * (index - 1) / count) * (Math.PI / 180);
+      const col = roundHalfAway(Math.sin(theta) * gridScaleX * scale);
+      const row = roundHalfAway(-Math.cos(theta) * gridScaleY * scale);
+      candidate.push([col, row]);
+    }
+    const unique = new Set(candidate.map(([col, row]) => cellKey(row, col)));
+    if (unique.size === count && !unique.has(cellKey(0, 0))) {
       cells = candidate;
       break;
     }
   }
-  if (cells === null) throw new ConditionError('--layout tight の放射状の配置が見つからない');
-  // Step 2: remove the rows / columns without blocks
-  const usedRows = [...new Set([...cells.map(([, row]) => row), 0])].sort((a, b) => a - b);
-  const usedColumns = [...new Set([...cells.map(([column]) => column), 0])].sort((a, b) => a - b);
-  const rowZero = usedRows.indexOf(0);
-  const columnZero = usedColumns.indexOf(0);
-  const rowMap = new Map(usedRows.map((row, index) => [row, index - rowZero]));
-  const columnMap = new Map(usedColumns.map((column, index) => [column, index - columnZero]));
-  cells = cells.map(([column, row]): StarCell => [columnMap.get(column)!, rowMap.get(row)!]);
-  // Step 3: room for the line labels
-  let gapUp = 0;
-  let gapDown = 0;
+  if (cells === null) throw new ConditionError(`拡大率 m が ${gridMaxScale} を超えても配置が得られない（10.9.1）`);
+
+  // Step 2: remove rows / columns without blocks
+  const colMap = compactAxis(cells.map(([col]) => col));
+  const rowMap = compactAxis(cells.map(([, row]) => row));
+  cells = cells.map(([col, row]): StarCell => [colMap.get(col)!, rowMap.get(row)!]);
+
+  // Step 3: space for line labels
+  let kUp = 0;
+  let kDown = 0;
   let gapLeft = 0;
   let gapRight = 0;
-  peripherals.forEach((node, index) => {
-    if (!node.label) return;
-    const [column, row] = cells![index];
-    if (row < 0) gapUp = 1;
-    else if (row > 0) gapDown = 1;
-    else if (column < 0) gapLeft = 1;
-    else if (column > 0) gapRight = 1;
+  const upCandidates: number[] = [];
+  const downCandidates: number[] = [];
+  children.forEach((child, index) => {
+    if (child.label === null) return;
+    const [col, row] = cells![index];
+    if (row === 0) {
+      if (col < 0) gapLeft = 1;
+      else if (col > 0) gapRight = 1;
+    } else if (Math.abs(row) >= Math.abs(col)) {
+      if (row < 0) upCandidates.push(-row);
+      else downCandidates.push(row);
+    }
   });
-  return cells.map(([column, row]): StarCell => {
-    if (row < 0) row -= gapUp;
-    else if (row > 0) row += gapDown;
-    else if (column < 0) column -= gapLeft;
-    else if (column > 0) column += gapRight;
-    return [column, row];
+  if (upCandidates.length) kUp = Math.min(...upCandidates);
+  if (downCandidates.length) kDown = Math.min(...downCandidates);
+  cells = cells.map(([col, row]): StarCell => {
+    if (row === 0) {
+      if (col < 0) col -= gapLeft;
+      else if (col > 0) col += gapRight;
+    } else if (kUp >= 1 && row <= -kUp) {
+      row -= 1;
+    } else if (kDown >= 1 && row >= kDown) {
+      row += 1;
+    }
+    return [col, row];
   });
+
+  // Step 4: space between blocks
+  if (layout === 'spacyX' || layout === 'spacyXY') {
+    const cols = cells.map(([col]) => col);
+    const newCols = expandAxis(cols, cols);
+    cells = cells.map(([, row], index): StarCell => [newCols[index], row]);
+  }
+  if (layout === 'spacyY' || layout === 'spacyXY') {
+    const rows = cells.map(([, row]) => row);
+    const newRows = expandAxis(rows, rows);
+    cells = cells.map(([col], index): StarCell => [col, newRows[index]]);
+  }
+  return cells;
 }
 
-function generateStar(ctx: TypeContext): string[] {
-  const center = requireSingleRoot(ctx.forest);
-  const peripherals = center.children;
-  if (!peripherals.length) throw new ConditionError('レベル2の節が1個も無い');
-  if (maxLevel([center]) >= 3) throw new ConditionError('レベル3以上の節が存在する');
-  const { options } = ctx;
-  const tight = options.layout === 'tight';
-  let span: number;
-  let cells: StarCell[];
-  if (tight) {
-    span = 1;
-    cells = tightStarPlacement(peripherals, options.degree);
-  } else {
-    span = options.span;
-    cells = searchStarPlacement(center, peripherals, options, span);
+const generateStar: Generator = (roots, opts) => {
+  requireSingleRoot(roots);
+  const root = roots[0];
+  if (!root.children.length) throw new ConditionError('レベル2の節が1個以上あること');
+  for (const child of root.children) {
+    if (child.children.length) {
+      throw new ConditionError(`レベル3以上が存在しないこと（${child.children[0].lineNo}行目）`);
+    }
   }
-  const placed: Array<[TreeNode, StarCell]> = [[center, [0, 0]], ...peripherals.map((node, i): [TreeNode, StarCell] => [node, cells[i]])];
-  const minColumn = Math.min(...placed.map(([, cell]) => cell[0]));
-  const endColumn = Math.max(...placed.map(([, cell]) => cell[0])) + span;
-  const width = endColumn - minColumn;
-  const minRow = Math.min(...placed.map(([, cell]) => cell[1]));
-  const maxRow = Math.max(...placed.map(([, cell]) => cell[1]));
-  const suffix = span >= 2 ? `:${span}` : '';
+  const cells = computeStarCells(root.children, opts.degree, opts.layout);
+  const allCells: StarCell[] = [[0, 0], ...cells];
+  const minCol = Math.min(...allCells.map(([col]) => col));
+  const maxCol = Math.max(...allCells.map(([col]) => col));
+  const minRow = Math.min(...allCells.map(([, row]) => row));
+  const maxRow = Math.max(...allCells.map(([, row]) => row));
+  const width = maxCol - minCol + 1;
+  const cellMap = new Map<string, string>();
+  cellMap.set(cellKey(0 - minRow + 1, 0 - minCol + 1), shapeDef(root.nodeId, root.text, root.shape));
+  root.children.forEach((child, index) => {
+    const [col, row] = cells[index];
+    cellMap.set(cellKey(row - minRow + 1, col - minCol + 1), shapeDef(child.nodeId, child.text, child.shape));
+  });
+
   const lines: string[] = [];
-  if (options.layout === 'spacyPadding') lines.push(...blockSpacyFrontmatter);
+  if (opts.layout === 'spacyPadding') lines.push(...blockFrontmatter);
   lines.push('block', `columns ${width}`);
-  for (let row = minRow; row <= maxRow; row++) {
-    const items = placed
-      .filter(([, cell]) => cell[1] === row)
-      .map(([node, cell]): [number, number, string] => [cell[0] - minColumn, span, nodeDefinition(node) + suffix]);
-    lines.push(renderGridRow(items, width));
-  }
-  lines.push('');
-  const reverse = options.arrowDirection === 'reverse';
-  for (const node of peripherals) {
-    lines.push(blockEdge(center.nodeId, node.nodeId, ctx.resolveLineStyle(node), node.label, reverse));
-  }
-  const styles = colorStyleLines([center, ...peripherals]);
-  if (styles.length) lines.push('', ...styles);
+  lines.push(...renderGrid(cellMap, maxRow - minRow + 1, width));
+  const reverse = opts.arrowDirection === 'reverse';
+  const edgeLines = root.children.map(child =>
+    blockEdge(root.nodeId, child.nodeId, effectiveLine(child, opts, false), child.label, reverse));
+  appendSection(lines, edgeLines);
+  appendSection(lines, commonStyleLines(roots));
   return lines;
-}
+};
 
 // ---------------------------------------------------------------------------
 // genogram (10.11)
 // ---------------------------------------------------------------------------
 
+const genderMap = new Map<string, string>([['m', 'm'], ['ｍ', 'm'], ['f', 'f'], ['ｆ', 'f'], ['q', 'q'], ['ｑ', 'q']]);
+const genderShape: Record<string, string> = { m: 'rect', f: 'trap-b', q: 'circle' };
+const separatorPattern = /[&＆](結婚|離婚)/g;
+
 class Person {
+  deceased = false;
+  emphasis = false;
+  principal = false;
   nodeId = '';
 
-  constructor(
-    readonly gender: string,
-    readonly displayText: string,
-    readonly noText: boolean,
-    readonly deceased: boolean,
-    readonly emphasized: boolean,
-    readonly isSelf: boolean,
-  ) {}
-
-  get shape(): string {
-    return (this.isSelf ? genderSelfShape : genderShape)[this.gender];
-  }
+  constructor(readonly gender: string, readonly displayText: string, readonly textless: boolean) {}
 
   definition(): string {
-    return mermaidNodeDef(this.nodeId, this.displayText, this.shape);
+    return shapeDef(this.nodeId, this.displayText, genderShape[this.gender]);
   }
 
   styleLine(): string | null {
-    if (this.deceased && this.emphasized) return `style ${this.nodeId} fill:#000,color:#fff,stroke-width:3px`;
+    if (this.deceased && this.emphasis) return `style ${this.nodeId} fill:#000,color:#fff,stroke-width:3px`;
     if (this.deceased) return `style ${this.nodeId} fill:#000,color:#fff`;
-    if (this.emphasized) return `style ${this.nodeId} fill:#ff0,stroke-width:3px`;
+    if (this.principal && this.emphasis) return `style ${this.nodeId} fill:#ff0,stroke-width:9px`;
+    if (this.principal) return `style ${this.nodeId} stroke-width:9px`;
+    if (this.emphasis) return `style ${this.nodeId} fill:#ff0,stroke-width:3px`;
     return null;
   }
 }
 
 function parsePerson(text: string, lineNo: number): Person {
-  const personText = stripBlank(text);
-  if (personText === '' || !genderMap.has(personText[0])) {
-    throw new ConditionError(`${lineNo}行目の節: 人物「${personText}」が性別記号で始まらない（性別記号は m / f / q）`);
+  text = stripBlank(text);
+  if (text === '' || !genderMap.has(text[0])) {
+    throw new ConditionError(`${lineNo}行目: 人物「${text}」が性別記号（m / f / q）で始まらない`);
   }
-  const gender = genderMap.get(personText[0])!;
-  const namePart = stripBlank(personText.slice(1));
-  const noText = namePart === '' || (namePart.length === 1 && genderMap.get(namePart) === gender);
-  if (noText) return new Person(gender, fullWidthSpace, true, false, false, false);
-  const deceased = namePart.startsWith('亡');
-  const emphasized = namePart.endsWith('＊');
-  const core = emphasized ? namePart.slice(0, -1) : namePart;
-  const selfPart = core.split('\\n')[0];
-  return new Person(gender, namePart, false, deceased, emphasized, selfPart === '本人');
+  const gender = genderMap.get(text[0])!;
+  const namePart = stripBlank(text.slice(1));
+  const textless = namePart === '' || (namePart.length === 1 && genderMap.get(namePart) === gender);
+  const person = new Person(gender, textless ? fullWidthSpace : namePart, textless);
+  if (!textless) {
+    const display = namePart;
+    person.deceased = display.startsWith('亡');
+    person.emphasis = display.endsWith('＊');
+    let core = person.emphasis ? display.slice(0, -1) : display;
+    core = core.split('\\n')[0];
+    person.principal = core === '本人';
+  }
+  return person;
 }
 
 class Household {
-  readonly primary: Person;
+  readonly left: Person;
+  readonly right: Person | null;
+  readonly divorce: boolean = false;
+  readonly couple: boolean;
+  readonly mainIsLeft: boolean;
+  readonly main: Person;
   readonly spouse: Person | null;
-  readonly marriageId: string;
+  readonly marriageId: string | null;
+  readonly anchorId: string;
+  children: Household[] = [];
   readonly extent: number;
+  width = 0;
+  anchor = 0;
+  childBases: number[] = [];
+  mainCol = 0;
 
-  constructor(
-    readonly node: TreeNode,
-    readonly left: Person,
-    readonly right: Person | null,
-    readonly marriageKind: string | null,
-  ) {
-    if (right === null) {
-      this.primary = left;
-      this.spouse = null;
-    } else if (left.noText && !right.noText) {
-      this.primary = right;
-      this.spouse = left;
-    } else {
-      this.primary = left;
-      this.spouse = right;
+  constructor(readonly node: TreeNode) {
+    const matches = [...node.text.matchAll(separatorPattern)];
+    if (matches.length > 1) {
+      throw new ConditionError(`${node.lineNo}行目: 1つの節に区切り（&結婚 / &離婚）が`
+        + `${matches.length}個ある（高々1個であること）`);
     }
-    this.primary.nodeId = node.nodeId;
-    if (this.spouse !== null) this.spouse.nodeId = node.nodeId + 's';
-    this.marriageId = 'M' + node.nodeId.slice(1);
-    this.extent = right === null ? 0 : 1;
-  }
-
-  get anchorId(): string {
-    return this.right !== null ? this.marriageId : this.primary.nodeId;
+    const nodeId = node.nodeId;
+    if (matches.length) {
+      const match = matches[0];
+      this.left = parsePerson(node.text.slice(0, match.index), node.lineNo);
+      this.right = parsePerson(node.text.slice(match.index! + match[0].length), node.lineNo);
+      this.divorce = match[1] === '離婚';
+      this.couple = true;
+      this.mainIsLeft = !(this.left.textless && !this.right.textless);
+      this.main = this.mainIsLeft ? this.left : this.right;
+      this.spouse = this.mainIsLeft ? this.right : this.left;
+      this.main.nodeId = nodeId;
+      this.spouse.nodeId = nodeId + 's';
+      this.marriageId = 'M' + nodeId.slice(1);
+      this.anchorId = this.marriageId;
+    } else {
+      this.left = parsePerson(node.text, node.lineNo);
+      this.right = null;
+      this.couple = false;
+      this.mainIsLeft = true;
+      this.main = this.left;
+      this.spouse = null;
+      this.main.nodeId = nodeId;
+      this.marriageId = null;
+      this.anchorId = nodeId;
+    }
+    this.extent = this.couple ? 1 : 0;
   }
 
   marriageDefinition(): string {
-    return this.marriageId + (this.marriageKind === '結婚' ? '((" "))' : '(("//"))');
+    return this.divorce ? `${this.marriageId}(("//"))` : `${this.marriageId}((" "))`;
   }
 }
 
-function parseHousehold(node: TreeNode): Household {
-  const separators = [...node.text.matchAll(genogramSeparatorRe)];
-  if (separators.length > 1) {
-    throw new ConditionError(`${node.lineNo}行目の節: 1つの節に区切り（&結婚 / &離婚）が2個以上ある`);
-  }
-  if (!separators.length) return new Household(node, parsePerson(node.text, node.lineNo), null, null);
-  const separator = separators[0];
-  const start = separator.index!;
-  const left = parsePerson(node.text.slice(0, start), node.lineNo);
-  const right = parsePerson(node.text.slice(start + separator[0].length), node.lineNo);
-  return new Household(node, left, right, separator[1]);
-}
-
-function generateGenogram(ctx: TypeContext): string[] {
-  const root = requireSingleRoot(ctx.forest);
-  const nodes = iterDepthFirst([root]);
-  const households = new Map<string, Household>();
-  for (const node of nodes) households.set(node.nodeId, parseHousehold(node));
-  const layout = ctx.options.layout;
-
-  const subtreeWidth = new Map<string, number>();
-  const anchorColumn = new Map<string, number>();
-  const childBases = new Map<string, number[]>();
-  const primaryColumn = new Map<string, number>();
-
-  const layoutNode = (node: TreeNode): void => {
-    const household = households.get(node.nodeId)!;
-    const extent = household.extent;
-    for (const child of node.children) layoutNode(child);
-    let bases: number[] = [];
-    let total = 0;
-    for (const child of node.children) {
+function layoutHousehold(house: Household): void {
+  for (const child of house.children) layoutHousehold(child);
+  const extent = house.extent;
+  const kids = house.children;
+  let bases: number[];
+  let total: number;
+  let anchor: number;
+  if (kids.length) {
+    bases = [];
+    total = 0;
+    for (const child of kids) {
       bases.push(total);
-      total += subtreeWidth.get(child.nodeId)!;
+      total += child.width;
     }
-    let anchor: number;
-    if (node.children.length) {
-      const first = node.children[0];
-      const last = node.children[node.children.length - 1];
-      anchor = Math.floor((bases[0] + primaryColumn.get(first.nodeId)!
-        + bases[bases.length - 1] + primaryColumn.get(last.nodeId)!) / 2);
-    } else {
-      anchor = extent;
-    }
-    const shift = Math.max(0, extent - anchor);
-    bases = bases.map(base => base + shift);
-    anchor += shift;
-    const width = node.children.length ? Math.max(total + shift, anchor + extent + 1) : 2 * extent + 1;
-    subtreeWidth.set(node.nodeId, width);
-    anchorColumn.set(node.nodeId, anchor);
-    childBases.set(node.nodeId, bases);
-    if (household.right === null) primaryColumn.set(node.nodeId, anchor);
-    else if (household.primary === household.left) primaryColumn.set(node.nodeId, anchor - 1);
-    else primaryColumn.set(node.nodeId, anchor + 1);
-  };
-
-  layoutNode(root);
-  const width = subtreeWidth.get(root.nodeId)!;
-  const depth = maxLevel([root]);
-  const rowCells: Record<number, Array<[number, string]>> = {};
-  for (let level = 1; level <= depth; level++) rowCells[level] = [];
-
-  const placeNode = (node: TreeNode, base: number): void => {
-    const household = households.get(node.nodeId)!;
-    const anchor = base + anchorColumn.get(node.nodeId)!;
-    if (household.right === null) {
-      rowCells[node.level].push([anchor, household.primary.definition()]);
-    } else {
-      rowCells[node.level].push([anchor - 1, household.left.definition()]);
-      rowCells[node.level].push([anchor, household.marriageDefinition()]);
-      rowCells[node.level].push([anchor + 1, household.right.definition()]);
-    }
-    const bases = childBases.get(node.nodeId)!;
-    node.children.forEach((child, index) => placeNode(child, base + bases[index]));
-  };
-
-  placeNode(root, 0);
-  const spacyX = layout === 'spacyX' || layout === 'spacyXY';
-  const blankCount = ({ tight: 0, spacyY: 2, spacyXY: 2 } as Record<string, number>)[layout] ?? 1;
-  const gridWidth = spacyX ? 2 * width - 1 : width;
-  const lines: string[] = [];
-  if (layout === 'spacyPadding') lines.push(...blockSpacyFrontmatter);
-  lines.push('block', `columns ${gridWidth}`);
-  const blankRow = renderGridRow([], gridWidth);
-  for (let level = 1; level <= depth; level++) {
-    if (level > 1) for (let i = 0; i < blankCount; i++) lines.push(blankRow);
-    const items = rowCells[level].map(([column, text]): [number, number, string] => [spacyX ? 2 * column : column, 1, text]);
-    lines.push(renderGridRow(items, gridWidth));
+    const last = kids.length - 1;
+    anchor = Math.floor((bases[0] + kids[0].mainCol + bases[last] + kids[last].mainCol) / 2);
+  } else {
+    bases = [];
+    total = 0;
+    anchor = extent;
   }
-
-  const edges: string[] = [];
-  const householdEdges = (household: Household): void => {
-    if (household.right !== null) {
-      edges.push(`${household.primary.nodeId} --- ${household.marriageId}`);
-      edges.push(`${household.marriageId} --- ${household.spouse!.nodeId}`);
-    }
-  };
-  householdEdges(households.get(root.nodeId)!);
-  for (const parent of iterBreadthFirst([root])) {
-    const parentHousehold = households.get(parent.nodeId)!;
-    for (const child of parent.children) {
-      const childHousehold = households.get(child.nodeId)!;
-      edges.push(`${parentHousehold.anchorId} --- ${childHousehold.primary.nodeId}`);
-      householdEdges(childHousehold);
-    }
-  }
-  if (edges.length) lines.push('', ...edges);
-
-  const styles: string[] = [];
-  for (const node of nodes) {
-    const household = households.get(node.nodeId)!;
-    for (const person of [household.primary, household.spouse]) {
-      const styleLine = person?.styleLine();
-      if (styleLine) styles.push(styleLine);
-    }
-    if (household.right !== null) {
-      const fill = household.marriageKind === '結婚' ? '#000' : '#fff';
-      styles.push(`style ${household.marriageId} fill:${fill}`);
-    }
-  }
-  if (styles.length) lines.push('', ...styles);
-  return lines;
+  const shift = Math.max(0, extent - anchor);
+  bases = bases.map(base => base + shift);
+  anchor += shift;
+  const width = kids.length ? Math.max(total + shift, anchor + extent + 1) : 2 * extent + 1;
+  house.childBases = bases;
+  house.anchor = anchor;
+  house.width = width;
+  if (house.couple) house.mainCol = house.mainIsLeft ? anchor - 1 : anchor + 1;
+  else house.mainCol = anchor;
 }
+
+const genogramSpacers: Record<string, number> = {
+  tight: 0, normal: 1, spacyX: 1, spacyY: 2, spacyXY: 2, spacyPadding: 1,
+};
+
+const generateGenogram: Generator = (roots, opts) => {
+  requireSingleRoot(roots);
+
+  const build = (node: TreeNode): Household => {
+    const house = new Household(node);
+    house.children = node.children.map(build);
+    return house;
+  };
+
+  const rootHouse = build(roots[0]);
+  layoutHousehold(rootHouse);
+
+  const placements: Array<[level: number, col: number, definition: string]> = [];
+  const place = (house: Household, base: number): void => {
+    const level = house.node.level;
+    const anchorCol = base + house.anchor + 1;
+    if (house.couple) {
+      placements.push([level, anchorCol - 1, house.left.definition()]);
+      placements.push([level, anchorCol, house.marriageDefinition()]);
+      placements.push([level, anchorCol + 1, house.right!.definition()]);
+    } else {
+      placements.push([level, anchorCol, house.main.definition()]);
+    }
+    house.children.forEach((child, index) => place(child, base + house.childBases[index]));
+  };
+
+  place(rootHouse, 0);
+  const gridWidth = rootHouse.width;
+  const depth = Math.max(...placements.map(([level]) => level));
+
+  const layout = opts.layout;
+  const spacers = genogramSpacers[layout];
+  const doubleCols = layout === 'spacyX' || layout === 'spacyXY';
+  const width = doubleCols ? 2 * gridWidth - 1 : gridWidth;
+
+  const rowsByLevel = new Map<number, Map<number, string>>();
+  for (const [level, col, definition] of placements) {
+    const outCol = doubleCols ? 2 * col - 1 : col;
+    if (!rowsByLevel.has(level)) rowsByLevel.set(level, new Map());
+    rowsByLevel.get(level)!.set(outCol, definition);
+  }
+
+  const lines: string[] = [];
+  if (layout === 'spacyPadding') lines.push(...blockFrontmatter);
+  lines.push('block', `columns ${width}`);
+  for (let level = 1; level <= depth; level++) {
+    if (level > 1) for (let i = 0; i < spacers; i++) lines.push(spaceToken(width));
+    const rowCells = rowsByLevel.get(level) ?? new Map<number, string>();
+    const cells: Array<string | undefined> = [];
+    for (let col = 1; col <= width; col++) cells.push(rowCells.get(col));
+    lines.push(renderRow(cells));
+  }
+
+  const internalEdges = (house: Household): string[] => {
+    if (!house.couple) return [];
+    return [`${house.main.nodeId} --- ${house.marriageId}`, `${house.marriageId} --- ${house.spouse!.nodeId}`];
+  };
+
+  const edgeLines = internalEdges(rootHouse);
+  const queue = [rootHouse];
+  for (let index = 0; index < queue.length; index++) {
+    const parent = queue[index];
+    for (const child of parent.children) {
+      edgeLines.push(`${parent.anchorId} --- ${child.main.nodeId}`);
+      edgeLines.push(...internalEdges(child));
+      queue.push(child);
+    }
+  }
+  appendSection(lines, edgeLines);
+
+  const styleLines: string[] = [];
+  const collectStyles = (house: Household): void => {
+    for (const person of [house.main, house.spouse]) {
+      if (person !== null) {
+        const styleLine = person.styleLine();
+        if (styleLine) styleLines.push(styleLine);
+      }
+    }
+    if (house.couple) styleLines.push(`style ${house.marriageId} fill:${house.divorce ? '#fff' : '#000'}`);
+    for (const child of house.children) collectStyles(child);
+  };
+  collectStyles(rootHouse);
+  appendSection(lines, styleLines);
+  return lines;
+};
 
 // ---------------------------------------------------------------------------
 // Blocks
 // ---------------------------------------------------------------------------
 
-function generateType(ctx: TypeContext, typeId: string): string[] {
-  if (typeId === 'hier-mind') return generateMindmap(ctx, typeId, false);
-  if (typeId === 'hier-mindlabel') return generateMindmap(ctx, typeId, true);
-  if (typeId === 'hier-flow') return generateHierFlow(ctx);
-  if (typeId === 'hier-block') return generateHierBlock(ctx);
-  if (typeId === 'fishBone') return generateFishBone(ctx);
-  if (typeId === 'pie') return generatePie(ctx);
-  if (typeId === 'venn') return generateVenn(ctx);
-  if (tableTypeIds.includes(typeId)) return generateTable(ctx, typeId);
-  if (typeId === 'struct-flow') return generateStructFlow(ctx);
-  if (typeId === 'quadrant') return generateQuadrant(ctx);
-  if (typeId === 'star') return generateStar(ctx);
-  if (typeId === 'genogram') return generateGenogram(ctx);
-  throw new Error(typeId);
+const generators: Record<string, Generator> = {
+  'hier-mind': generateMindmap,
+  'hier-mindlabel': generateMindmap,
+  'hier-block': generateHierBlock,
+  'hier-flow': generateHierFlow,
+  fishBone: generateFishBone,
+  pie: generatePie,
+  venn: generateVenn,
+  'struct-flow': generateStructFlow,
+  quadrant: generateQuadrant,
+  star: generateStar,
+  genogram: generateGenogram,
+};
+for (const tableType of tableTypeIds) generators[tableType] = generateTable;
+
+/** A heading2diagram block of the document. */
+interface Block {
+  startLine: number;
+  /** Block options (what follows `heading2diagram` on the opening fence). */
+  options: string;
+  /** [line number, line] */
+  body: Array<[number, string]>;
 }
 
 /** One diagram generated from a block. */
@@ -2075,59 +1911,97 @@ export interface HeadingDiagram {
   code: string;
 }
 
-/** `processBlock`: the diagrams that replace the block (throws FatalError). */
-function processBlock(block: Block, reporter: Reporter): HeadingDiagram[] {
-  let options: BlockOptions;
+/**
+ * `processBlock`: the diagrams that replace the block. Warnings go to `ctx`
+ * (created with the block's line number); throws BlockError.
+ */
+function processBlock(block: Block, log: string[]): { diagrams: HeadingDiagram[]; warnings: string[] } {
+  const startLine = block.startLine;
+  let opts: BlockOptions;
   try {
-    options = parseBlockOptions(block.optionString);
+    opts = parseBlockOptions(block.options);
   } catch (exc) {
     if (exc instanceof BlockOptionError) {
-      throw new FatalError(`${block.startLineNo}行目のブロック: ブロックオプションのエラー: ${exc.message}`);
+      throw new BlockError(`${startLine}行目のheading2diagramブロック: ブロックオプションのエラー: ${exc.message}`);
     }
     throw exc;
   }
-  const explicit = options.types !== null;
-  const targets = explicit ? [...options.types!] : [...defaultTypeIds];
-  const warnEmpty = targets.some(typeId => !tableTypeIds.includes(typeId));
-  const headings = parseHeadings(block, reporter, warnEmpty);
-  const forest = buildForest(headings, false, reporter);
-  if (!forest.length) throw new FatalError(`${block.startLineNo}行目のブロック: 有効な見出し行が1行も無い`);
-  assignNodeIds(forest);
-  let tableForest: TreeNode[] | null = null;
-  if (targets.some(typeId => tableTypeIds.includes(typeId))) tableForest = buildForest(headings, true, reporter);
-  const ctx = new TypeContext(forest, tableForest, options, reporter, block.startLineNo);
-  const hasLabel = iterDepthFirst(forest).some(node => node.label);
 
-  let resolvedTargets: string[];
-  if (explicit) {
-    resolvedTargets = targets.map((typeId) => {
-      if (typeId === 'hier-mind' && hasLabel) {
-        reporter.warn(`${block.startLineNo}行目のブロック: 入力にラベル（|x|）が含まれるため、hier-mind に代えて hier-mindlabel として生成する`);
-        return 'hier-mindlabel';
+  const explicit = Boolean(opts.types && opts.types.length);
+  const ctx = new BlockContext(startLine, explicit, log);
+  const fail = (message: string): never => {
+    throw new BlockError(message, ctx.warnings);
+  };
+  const raws = scanHeadingLines(block.body, ctx);
+
+  const targetTypes = explicit ? [...opts.types!] : [...defaultTypeIds];
+  const needsNormalParse = targetTypes.some(typeId => typeId !== 'genogram');
+  const needsGenogram = targetTypes.includes('genogram');
+
+  const { entries, warnings: normalWarnings } = parseEntries(raws, false);
+  if (needsNormalParse) for (const message of normalWarnings) ctx.warn(message);
+  let genogramEntries: Entry[] | null = null;
+  if (needsGenogram) {
+    const parsed = parseEntries(raws, true);
+    genogramEntries = parsed.entries;
+    for (const message of parsed.warnings) ctx.warn(message);
+  }
+
+  const validEntries = needsNormalParse ? entries : genogramEntries!;
+  if (!validEntries.some(entry => entry.text !== '')) fail(`${startLine}行目のheading2diagramブロック: 有効な見出し行が1行も無い`);
+
+  if (targetTypes.some(typeId => !tableTypeIds.includes(typeId))) {
+    for (const entry of entries) {
+      if (entry.text === '') {
+        ctx.warn(`${entry.lineNo}行目: 内容（テキスト）が空の見出し行である`
+          + '（table系以外の図種では無視し、table系では空セルとして扱う）');
       }
-      return typeId;
-    });
-  } else {
-    resolvedTargets = defaultTypeIds.filter(typeId =>
-      !(typeId === 'hier-mind' && hasLabel) && !(typeId === 'hier-mindlabel' && !hasLabel));
+    }
+  }
+
+  const trees = new Map<string, TreeNode[]>();
+  const getTree = (kind: string): TreeNode[] => {
+    if (!trees.has(kind)) {
+      if (kind === 'table') trees.set(kind, buildTree(entries, true, ctx));
+      else if (kind === 'genogram') trees.set(kind, buildTree(genogramEntries!, false, ctx));
+      else trees.set(kind, buildTree(entries, false, ctx));
+    }
+    return trees.get(kind)!;
+  };
+
+  if (!explicit) {
+    const hasLabel = iterDfs(getTree('normal')).some(node => node.label);
+    if (hasLabel) targetTypes[0] = 'hier-mindlabel';
   }
 
   const diagrams: HeadingDiagram[] = [];
-  for (const typeId of resolvedTargets) {
+  const errors: string[] = [];
+  for (const typeId of targetTypes) {
+    let roots: TreeNode[];
+    if (tableTypeIds.includes(typeId)) roots = getTree('table');
+    else if (typeId === 'genogram') roots = getTree('genogram');
+    else roots = getTree('normal');
     let bodyLines: string[];
     try {
-      bodyLines = generateType(ctx, typeId);
+      bodyLines = generators[typeId](roots, opts, ctx, typeId);
     } catch (exc) {
       if (!(exc instanceof ConditionError)) throw exc;
-      const message = `${block.startLineNo}行目のブロック: 図種 ${typeId} の入力条件を満たさない: ${exc.message}`;
-      if (explicit) throw new FatalError(message);
-      reporter.warn(message + '（この図種をスキップする）');
+      const message = `${startLine}行目のheading2diagramブロック: 図種 ${typeId} の入力条件違反: ${exc.message}`;
+      if (explicit) errors.push(message);
+      else ctx.warn(message + '。この図種をスキップする');
       continue;
     }
-    diagrams.push({ typeId, language: plantumlTypeIds.has(typeId) ? 'plantuml' : 'mermaid', code: bodyLines.join('\n') });
+    const generatedType = typeId === 'hier-mind' && iterDfs(roots).some(node => node.label) ? 'hier-mindlabel' : typeId;
+    diagrams.push({
+      typeId: generatedType,
+      language: plantumlTypeIds.has(typeId) ? 'plantuml' : 'mermaid',
+      code: bodyLines.join('\n'),
+    });
   }
-  if (!diagrams.length) throw new FatalError(`${block.startLineNo}行目のブロック: 生成できた図種が1つも無い`);
-  return diagrams;
+
+  if (errors.length) fail(errors.join('\n'));
+  if (!diagrams.length) fail(`${startLine}行目のheading2diagramブロック: 生成できた図種が1つも無い`);
+  return { diagrams, warnings: ctx.warnings };
 }
 
 /** The lines that replace a block in the output document. */
@@ -2135,9 +2009,72 @@ function replacementLines(diagrams: HeadingDiagram[]): string[] {
   const replacement: string[] = [];
   diagrams.forEach((diagram, index) => {
     if (index > 0) replacement.push('');
-    replacement.push('```' + diagram.language, ...splitLines(diagram.code + '\n'), '```');
+    replacement.push('```' + diagram.language, ...diagram.code.split('\n'), '```');
   });
   return replacement;
+}
+
+// ---------------------------------------------------------------------------
+// Markdown code fences (4.0)
+// ---------------------------------------------------------------------------
+
+const openFencePattern = /^(`{3,}|~{3,})([\s\S]*)$/;
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Splits the input lines into lines copied unchanged (string) and blocks. */
+function scanDocument(lines: string[], log: string[]): Array<string | Block> {
+  const segments: Array<string | Block> = [];
+  let index = 0;
+  const total = lines.length;
+  while (index < total) {
+    const line = lines[index];
+    const match = openFencePattern.exec(line);
+    if (match && !(match[1][0] === '`' && match[2].includes('`'))) {
+      const fenceChar = match[1][0];
+      const fenceCount = match[1].length;
+      const info = match[2];
+      const closePattern = new RegExp('^' + escapeRegExp(fenceChar) + '{' + fenceCount + ',}[ \\t]*$');
+      let endIndex: number | null = null;
+      for (let j = index + 1; j < total; j++) {
+        if (closePattern.test(lines[j])) {
+          endIndex = j;
+          break;
+        }
+      }
+      let bodyEnd: number;
+      let nextIndex: number;
+      if (endIndex === null) {
+        log.push(`warning: ${index + 1}行目: コードブロックの終了フェンス行が無いままファイル末尾に達した。`
+          + 'ファイル末尾までを本文とする');
+        bodyEnd = total;
+        nextIndex = total;
+      } else {
+        bodyEnd = endIndex;
+        nextIndex = endIndex + 1;
+      }
+      const stripped = stripBlank(info);
+      const isTarget = stripped === 'heading2diagram' || /^heading2diagram[ \t]/.test(stripped);
+      if (isTarget) {
+        const body: Array<[number, string]> = [];
+        for (let j = index + 1; j < bodyEnd; j++) body.push([j + 1, lines[j]]);
+        segments.push({ startLine: index + 1, options: stripped.slice('heading2diagram'.length), body });
+      } else {
+        segments.push(...lines.slice(index, nextIndex));
+      }
+      index = nextIndex;
+      continue;
+    }
+    segments.push(line);
+    index += 1;
+  }
+  return segments;
+}
+
+/** `content.split('\n')` without the empty last element (after universal-newline translation). */
+function splitLines(text: string): string[] {
+  const lines = text.split('\n');
+  if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  return lines;
 }
 
 /** One block of the document and what it was converted to. */
@@ -2150,14 +2087,10 @@ export interface HeadingDocumentBlock {
   source: string;
   /** Generated diagrams (empty when the block has an error). */
   diagrams: HeadingDiagram[];
-  /** Error of this block, numbered like the file. */
+  /** Warnings of this block, numbered like the file. */
+  warnings: string[];
+  /** Errors of this block, numbered like the file (one per line), or null. */
   error: string | null;
-  /**
-   * False for the blocks after the one the CLI stopped at: their `diagrams` /
-   * `error` come from converting each of them on its own (for display only;
-   * the CLI never gets there and writes no output).
-   */
-  processed: boolean;
 }
 
 export interface HeadingDiagramRun {
@@ -2176,54 +2109,49 @@ export interface HeadingDiagramRun {
 /**
  * Port of the CLI (`heading2diagram.py INPUT.md`): converts every
  * heading2diagram block of the Markdown document. The text is read the way
- * the CLI reads its input file (universal newlines; a BOM is kept).
+ * the CLI reads its input file (universal newlines; a BOM is kept). Every
+ * block is converted and every error is reported; on error nothing is output.
  */
 export function runHeading2Diagram(markdown: string): HeadingDiagramRun {
-  const reporter = new Reporter();
-  const errors: string[] = [];
-  const log = (): string[] => [...reporter.log, ...errors.map(message => 'error: ' + message)];
+  const log: string[] = [];
   const lines = splitLines(markdown.replace(/\r\n?/g, '\n'));
-  const items = scanDocument(lines, reporter);
-  const blockItems = items.filter((item): item is Block => typeof item !== 'string');
-  const blocks: HeadingDocumentBlock[] = blockItems.map(block => ({
-    startLineNo: block.startLineNo,
-    optionString: block.optionString,
-    source: block.bodyLines.map(([, line]) => line).join('\n'),
-    diagrams: [],
-    error: null,
-    processed: true,
-  }));
-  if (!blockItems.length) reporter.warn('入力ファイルにheading2diagramブロックが1つも無いため、入力をそのまま出力する');
+  const segments = scanDocument(lines, log);
   const outputLines: string[] = [];
-  let blockIndex = 0;
-  for (const item of items) {
-    if (typeof item === 'string') {
-      outputLines.push(item);
+  const blocks: HeadingDocumentBlock[] = [];
+  let hasError = false;
+  for (const segment of segments) {
+    if (typeof segment === 'string') {
+      outputLines.push(segment);
       continue;
     }
-    const entry = blocks[blockIndex++];
+    const entry: HeadingDocumentBlock = {
+      startLineNo: segment.startLine,
+      optionString: segment.options,
+      source: segment.body.map(([, line]) => line).join('\n'),
+      diagrams: [],
+      warnings: [],
+      error: null,
+    };
+    blocks.push(entry);
     try {
-      entry.diagrams = processBlock(item, reporter);
+      const result = processBlock(segment, log);
+      entry.diagrams = result.diagrams;
+      entry.warnings = result.warnings;
+      outputLines.push(...replacementLines(result.diagrams));
     } catch (exc) {
-      if (!(exc instanceof FatalError)) throw exc;
+      if (!(exc instanceof BlockError)) throw exc;
+      hasError = true;
       entry.error = exc.message;
-      errors.push(exc.message);
-      for (let rest = blockIndex; rest < blockItems.length; rest++) {
-        const restEntry = blocks[rest];
-        restEntry.processed = false;
-        try {
-          restEntry.diagrams = processBlock(blockItems[rest], new Reporter());
-        } catch (restExc) {
-          if (!(restExc instanceof FatalError)) throw restExc;
-          restEntry.error = restExc.message;
-        }
-      }
-      return { exitCode: 1, outputText: '', blocks, warnings: reporter.warnings, errors, log: log() };
+      entry.warnings = [...exc.warnings];
+      for (const message of exc.message.split('\n')) log.push('error: ' + message);
     }
-    outputLines.push(...replacementLines(entry.diagrams));
   }
+  if (!hasError && !blocks.length) log.push('warning: 入力ファイルにheading2diagramブロックが1つも無い。入力をそのまま出力する');
+  const warnings = log.filter(line => line.startsWith('warning: ')).map(line => line.slice('warning: '.length));
+  const errors = log.filter(line => line.startsWith('error: ')).map(line => line.slice('error: '.length));
+  if (hasError) return { exitCode: 1, outputText: '', blocks, warnings, errors, log };
   const outputText = outputLines.length ? outputLines.join('\n') + '\n' : '';
-  return { exitCode: 0, outputText, blocks, warnings: reporter.warnings, errors, log: log() };
+  return { exitCode: 0, outputText, blocks, warnings, errors, log };
 }
 
 // ---------------------------------------------------------------------------
@@ -2252,7 +2180,7 @@ function isLegacyInfo(info: string): boolean {
 }
 
 /**
- * Block options as heading2diagram 2.0.0 reads them. MerMark Editor up to
+ * Block options as heading2diagram (2.0.0 and later) reads them. MerMark Editor up to
  * the heading2diagram 1.1.0 integration wrote the type without `-t`
  * (```heading2diagram hier-flow --direction LR); such blocks are read as if
  * `-t` were there.
@@ -2311,14 +2239,6 @@ export function parseHeadingSettings(info: string | null | undefined): ParsedHea
 export function isValidHeadingOptionValue(name: string, value: unknown): boolean {
   if (typeof value !== 'string') return false;
   if (name === 'degree') return parseFiniteFloat(value) !== null;
-  if (name === 'span') {
-    const number = parsePyInt(value);
-    return number !== null && number >= 1;
-  }
-  if (name === 'radius' || name === 'blockWidth') {
-    const number = parseFiniteFloat(value);
-    return number !== null && number > 0;
-  }
   return (optionOrder as readonly string[]).includes(name)
     && (optionChoices[name as HeadingOptionName] as readonly string[]).includes(value);
 }
@@ -2327,8 +2247,6 @@ export function isValidHeadingOptionValue(name: string, value: unknown): boolean
 function isDefaultOptionValue(name: HeadingOptionName, value: string): boolean {
   if (value === defaultHeadingOptions[name]) return true;
   if (name === 'degree') return parseFiniteFloat(value) === 0;
-  if (name === 'span') return parsePyInt(value) === 4;
-  if (name === 'radius' || name === 'blockWidth') return parseFiniteFloat(value) === 1;
   return false;
 }
 
@@ -2358,7 +2276,7 @@ function shellQuote(text: string): string {
 }
 
 /**
- * Inverse of `parseHeadingSettings` in the heading2diagram 2.0.0 form:
+ * Inverse of `parseHeadingSettings` in the heading2diagram 2.x form:
  * `-t hier-flow --direction LR`. Options equal to the default, or meaningless
  * for the types, are dropped.
  */
@@ -2384,11 +2302,14 @@ export interface HeadingConversion {
   /** What replaces the block in the CLI output (fenced diagram sources), '' when `ok` is false. */
   replacement: string;
   warnings: string[];
+  /** Every error of the block (several when several `-t` types fail). */
+  errors: string[];
+  /** `errors` joined with newlines, or null when `ok` is true. */
   error: string | null;
 }
 
-/** Drops the `0行目のブロック: ` prefix of messages about a block converted on its own. */
-const standaloneMessage = (message: string): string => message.replace(/^0行目のブロック: /, '');
+/** Drops the `0行目のheading2diagramブロック: ` prefix of messages about a block converted on its own. */
+const standaloneMessage = (message: string): string => message.replace(/^0行目のheading2diagramブロック: /, '');
 
 /**
  * Converts one heading-format block for the editor, exactly as the CLI would
@@ -2401,31 +2322,32 @@ export function convertHeadingBlock(
   info: string | null | undefined,
   { allowLegacy = true }: { allowLegacy?: boolean } = {},
 ): HeadingConversion {
-  const reporter = new Reporter();
   const raw = info ?? '';
   const block: Block = {
-    startLineNo: 0,
-    optionString: allowLegacy ? effectiveOptionString(raw) : raw,
-    bodyLines: splitLines(source.replace(/\r\n?/g, '\n')).map((line, index): [number, string] => [index + 1, line]),
-    closed: true,
+    startLine: 0,
+    options: allowLegacy ? effectiveOptionString(raw) : raw,
+    body: splitLines(source.replace(/\r\n?/g, '\n')).map((line, index): [number, string] => [index + 1, line]),
   };
   try {
-    const diagrams = processBlock(block, reporter);
+    const { diagrams, warnings } = processBlock(block, []);
     return {
       ok: true,
       diagrams,
       replacement: replacementLines(diagrams).join('\n'),
-      warnings: reporter.warnings.map(standaloneMessage),
+      warnings: warnings.map(standaloneMessage),
+      errors: [],
       error: null,
     };
   } catch (exc) {
-    if (!(exc instanceof FatalError)) throw exc;
+    if (!(exc instanceof BlockError)) throw exc;
+    const errors = exc.message.split('\n').map(standaloneMessage);
     return {
       ok: false,
       diagrams: [],
       replacement: '',
-      warnings: reporter.warnings.map(standaloneMessage),
-      error: standaloneMessage(exc.message),
+      warnings: exc.warnings.map(standaloneMessage),
+      errors,
+      error: errors.join('\n'),
     };
   }
 }

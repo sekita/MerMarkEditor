@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
  * Whole-file heading preview: converts the document exactly as
- * `heading2diagram.py FILE` (2.0.0) does and shows
+ * `heading2diagram.py FILE` (2.1.0) does and shows
  *
  * - "Diagrams": every ```heading2diagram block with the diagrams it gives
- *   (line numbers as in the file), and the error of a block that fails;
+ *   (line numbers as in the file), and the errors of each block that fails
+ *   (every block is converted, as the CLI reports all errors);
  * - "Output Markdown": the text the CLI would write (nothing on error);
- * - the warnings / error the CLI would print.
+ * - the warnings / errors the CLI would print.
  *
  * Read-only, except for one explicit action: a heading-only file (the
  * heading2diagram 1.1.0 input format) can be wrapped in a block, using the
@@ -199,14 +200,12 @@ onUnmounted(() => {
         v-for="(block, index) in blocks"
         :key="blockKey(block, index)"
         class="heading-file-block"
-        :class="{ 'not-processed': !block.processed }"
         data-testid="heading-file-block"
       >
         <header class="heading-file-block-header">
           <span class="heading-file-block-line">{{ t.headingPreviewBlock(block.startLineNo) }}</span>
           <code v-if="block.optionString.trim()" class="heading-file-block-info">{{ block.optionString.trim() }}</code>
         </header>
-        <div v-if="!block.processed" class="heading-file-block-note">{{ t.headingPreviewNotProcessed }}</div>
         <div v-if="block.error || renderErrors[blockKey(block, index)]" class="heading-file-error" data-testid="heading-file-error">
           {{ block.error ?? renderErrors[blockKey(block, index)] }}
         </div>
@@ -342,10 +341,6 @@ onUnmounted(() => {
   border-top: 1px dashed var(--border-primary);
 }
 
-.heading-file-block.not-processed {
-  opacity: 0.7;
-}
-
 .heading-file-block-header {
   display: flex;
   align-items: baseline;
@@ -358,12 +353,6 @@ onUnmounted(() => {
 .heading-file-block-info {
   font-family: "Fira Code", "Consolas", monospace;
   color: var(--text-primary);
-}
-
-.heading-file-block-note {
-  margin-bottom: 8px;
-  font-size: 12px;
-  color: var(--text-muted);
 }
 
 .heading-file-error {

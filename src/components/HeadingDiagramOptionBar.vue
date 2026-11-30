@@ -7,8 +7,8 @@
  * - type picker: `auto` (no `-t`: every type the input satisfies), or one
  *   type; several `-t` types are shown as such and kept until another
  *   choice is made. Types the source cannot be drawn as are marked.
- * - option pickers: only the options the selected types understand. The
- *   numeric `star` options are free text inputs with presets; an invalid
+ * - option pickers: only the options the selected types understand.
+ *   `--degree` (star) is a free text input with presets; an invalid
  *   number is marked and not applied.
  * - the option line itself, editable as text (applied on Enter / blur).
  *   Errors are shown by the preview, as heading2diagram would report them.
