@@ -22,7 +22,8 @@ const starSource = [
   '## 角丸;備品確認',
 ];
 
-const genogramSource = ['# m亡祖父&結婚f祖母', '## m父&結婚f母', '### m本人＊', '### f妹', '## f叔母&離婚m', '### q'];
+const genogramSource = ['# m黒塗り;祖父=---=f祖母', '## m父(同)=---=f母(同)', '### f姉', '### m本人(同)', '### mI2;弟1', '### mI2;弟2',
+  '## f叔母=//=m', '### q'];
 
 const diagrams = (page: Page) => page.locator('.ProseMirror .mermaid-wrapper');
 
@@ -59,7 +60,7 @@ test('heading-format blocks render as diagrams for every Mermaid-backed type', a
   // The diagram shows the heading text, and the headings stay out of the document outline.
   await expect(diagrams(page).first().locator('.mermaid-content svg')).toContainText('会議の準備');
   await expect(diagrams(page).first().locator('.mermaid-content svg')).toContainText('確認');
-  await expect(diagrams(page).nth(9).locator('.mermaid-content svg')).toContainText('本人＊');
+  await expect(diagrams(page).nth(9).locator('.mermaid-content svg')).toContainText('叔母');
   await expect(page.locator('.ProseMirror h1')).toHaveCount(1);
   await expect(page.locator('.ProseMirror pre')).toHaveCount(0);
 
@@ -134,11 +135,11 @@ test('edit a heading-format block: text, type and options, then save the heading
 
   // A type whose condition the text violates explains why, and typos are warned about.
   await editor.getByTestId('heading-type-select').selectOption('pie');
-  await expect(editor.getByTestId('heading-error')).toContainText('図種 pie の入力条件違反');
+  await expect(editor.getByTestId('heading-error')).toContainText('pie: input condition not satisfied');
   await editor.getByTestId('heading-type-select').selectOption('hier-block');
   await expect(editor.getByTestId('heading-error')).toHaveCount(0);
   await textarea.fill([...meeting, '## 六角;会場手配:#0FF', '##typo'].join('\n'));
-  await expect(editor.getByTestId('heading-warnings')).toContainText('7行目: 「#」の直後に空白が無い');
+  await expect(editor.getByTestId('heading-warnings')).toContainText("line 7: '#' is not followed by a space");
   await textarea.fill([...meeting, '## 六角;会場手配:#0FF'].join('\n'));
   await expect(editor.getByTestId('heading-warnings')).toHaveCount(0);
 
@@ -444,7 +445,7 @@ test('preview the whole file as heading2diagram.py converts it, without changing
   await expect(blocks.nth(1).locator('.heading-generated-code')).toContainText('@startmindmap');
   // Warnings are numbered like the file, as heading2diagram.py prints them.
   await preview.getByTestId('heading-file-warnings-toggle').click();
-  await expect(preview.getByTestId('heading-file-warnings')).toContainText('warning: 10行目: 見出し行でも空行でもない行を無視する');
+  await expect(preview.getByTestId('heading-file-warnings')).toContainText('warning: line 10: not a heading line; ignored');
   await page.screenshot({ path: testInfo.outputPath('heading-file-preview.png') });
 
   // The output tab shows what heading2diagram.py writes.
@@ -454,7 +455,8 @@ test('preview the whole file as heading2diagram.py converts it, without changing
   await expect(output).toContainText('本文\n\n```mermaid\nishikawa-beta\n  結果\n    要因\n```\n\n```plantuml\n@startmindmap');
   await preview.getByTestId('heading-file-tab-diagrams').click();
 
-  // An error means no output; heading2diagram.py still converts the other blocks and reports every error.
+  // An error means no output; heading2diagram.py stops at the first error, and the later blocks are
+  // converted on their own for display only.
   const code = page.locator('.split-editor-code .cm-content');
   await code.click();
   await page.keyboard.press('Control+Home');
@@ -463,7 +465,9 @@ test('preview the whole file as heading2diagram.py converts it, without changing
   await page.keyboard.press('End');
   await page.keyboard.type(' --span 0');
   await expect(blocks.nth(0).getByTestId('heading-file-error')).toContainText(
-    '3行目のheading2diagramブロック: ブロックオプションのエラー: unrecognized arguments: --span 0');
+    'line 3: block option error: unrecognized arguments: --span 0');
+  await expect(blocks.nth(1)).toHaveClass(/not-processed/);
+  await expect(blocks.nth(1)).toContainText('heading2diagram.py stops at the error above');
   await expect(blocks.nth(1).getByTestId('heading-file-error')).toHaveCount(0);
   await expect(blocks.nth(1).locator('svg')).toContainText('要因');
   await preview.getByTestId('heading-file-tab-output').click();
@@ -504,5 +508,5 @@ test('a heading-only file (heading2diagram 1.1.0 input) can be wrapped in a bloc
   await expect.poll(() => fs.getFs()[path]).toBe(wrapped);
   // The descriptive first line is now inside the block, warned about as heading2diagram.py does.
   await preview.getByTestId('heading-file-warnings-toggle').click();
-  await expect(preview.getByTestId('heading-file-warnings')).toContainText('2行目: 見出し行でも空行でもない行を無視する');
+  await expect(preview.getByTestId('heading-file-warnings')).toContainText('line 2: not a heading line; ignored');
 });

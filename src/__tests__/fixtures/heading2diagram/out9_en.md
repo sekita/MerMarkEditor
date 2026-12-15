@@ -1,31 +1,40 @@
 # Example 9 — Genogram
 
-The genogram markers `&結婚` (married), `&離婚` (divorced), `亡` (deceased), `本人` (self), and `＊` (emphasis) are fixed tokens and are written as is in English documents too.
+In `genogram`, the English markers `Client` (self), `Black-filled;`, `borderless;`, `dotted;`, and `(H)` (living together) can be used instead of `本人`, `黒塗り;`, `無枠;`, `点線;`, and `(同)`.
 
 ```mermaid
 block
-columns 6
-N1["亡Grandfather"] M1((" ")) N1s[/"Grandmother"\] space:3
-space:6
-N1_1["Father"] M1_1((" ")) N1_1s[/"Mother"\] N1_2[/"Aunt"\] M1_2(("//")) N1_2s["　"]
-space:6
-space N1_1_1["本人＊"] N1_1_2[/"Sister"\] space N1_2_1(("　")) space
+columns 9
+N1["Grandfather"] M1a01(["---"]) space:4 M1a02(["---"]) N1a(("Grandmother")) space:1
+space:9
+space:1 N1a01["Father (H)"] M1a01a01(["---"]) M1a01a02(["---"]) M1a01a03(["---"]) N1a01a(("Mother (H)")) N1a02(("Aunt")) M1a02a01(["//"]) N1a02a["　"]
+space:9
+space:2 N1a01a01(("Sister")) N1a01a02["(H)"] N1a01a03_1["Brother1"] N1a01a03_2["Brother2"] space:1 N1a02a01[/"　"\] space:1
 
-N1 --- M1
-M1 --- N1s
-M1 --- N1_1
-N1_1 --- M1_1
-M1_1 --- N1_1s
-M1 --- N1_2
-N1_2 --- M1_2
-M1_2 --- N1_2s
-M1_1 --- N1_1_1
-M1_1 --- N1_1_2
-M1_2 --- N1_2_1
+N1 --- M1a01
+M1a01 --- M1a02
+M1a02 --- N1a
+
+M1a01 --- N1a01
+M1a02 --- N1a02
+
+N1a01 --- M1a01a01
+M1a01a01 --- M1a01a02
+M1a01a02 --- M1a01a03
+M1a01a03 --- N1a01a
+
+N1a02 --- M1a02a01
+M1a02a01 --- N1a02a
+
+M1a01a01 --- N1a01a01
+M1a01a02 --- N1a01a02
+M1a01a03 --- N1a01a03_1
+M1a01a03 --- N1a01a03_2
+N1a01a03_1 --- N1a01a03_2
+M1a02a01 --- N1a02a01
 
 style N1 fill:#000,color:#fff
-style M1 fill:#000
-style M1_1 fill:#000
-style N1_1_1 fill:#ff0,stroke-width:9px
-style M1_2 fill:#fff
+style N1a01 fill:#ffd,stroke-width:3px
+style N1a01a fill:#ffd,stroke-width:3px
+style N1a01a02 fill:#ffd,stroke-width:8px
 ```

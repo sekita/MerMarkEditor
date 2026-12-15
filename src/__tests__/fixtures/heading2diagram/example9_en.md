@@ -1,12 +1,14 @@
 # Example 9 — Genogram
 
-The genogram markers `&結婚` (married), `&離婚` (divorced), `亡` (deceased), `本人` (self), and `＊` (emphasis) are fixed tokens and are written as is in English documents too.
+In `genogram`, the English markers `Client` (self), `Black-filled;`, `borderless;`, `dotted;`, and `(H)` (living together) can be used instead of `本人`, `黒塗り;`, `無枠;`, `点線;`, and `(同)`.
 
 ```heading2diagram -t genogram
-# m亡Grandfather&結婚fGrandmother
-## mFather&結婚fMother
-### m本人＊
+# mBlack-filled;Grandfather=---=fGrandmother
+## mFather(H)=---=fMother(H)
 ### fSister
-## fAunt&離婚m
+### mClient(H)
+### mI2;Brother1
+### mI2;Brother2
+## fAunt=//=m
 ### q
 ```
